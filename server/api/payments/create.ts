@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireUser } from '../../lib/auth';
 import type {
   CreatePaymentRequest,
@@ -10,6 +10,8 @@ import { getDb } from '../../lib/firebaseAdmin';
 import { ApiHttpError, allowMethod, isNonEmptyString, sendCaught } from '../../lib/http';
 
 const SNAP_TIMEOUT_MS = 8000;
+const PAYMENT_EXPIRY_MINUTES = 60;
+const PAYMENT_EXPIRY_MS = PAYMENT_EXPIRY_MINUTES * 60_000;
 
 function parseBody(body: unknown): CreatePaymentRequest | null {
   if (typeof body !== 'object' || body === null) return null;
@@ -36,10 +38,32 @@ function nextOrderId(billId: string, existingIds: string[]): string {
   return `${billId}-${maxAttempt + 1}`;
 }
 
+function extractSnapToken(redirectUrl: string): string {
+  try {
+    const segments = new URL(redirectUrl).pathname.split('/').filter(Boolean);
+    return segments[segments.length - 1] ?? '';
+  } catch {
+    const segments = redirectUrl.split('?')[0]!.split('/').filter(Boolean);
+    return segments[segments.length - 1] ?? '';
+  }
+}
+
+function formatWibStartTime(nowMs: number): string {
+  const d = new Date(nowMs + 7 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const yyyy = d.getUTCFullYear();
+  const mm = pad(d.getUTCMonth() + 1);
+  const dd = pad(d.getUTCDate());
+  const hh = pad(d.getUTCHours());
+  const min = pad(d.getUTCMinutes());
+  const ss = pad(d.getUTCSeconds());
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss} +0700`;
+}
+
 /**
  * POST /api/payments/create  body { billId }  ->  { orderId, snapToken, redirectUrl }
- * Membuat transaksi Midtrans Snap Sandbox untuk tagihan milik pengguna berstatus 'unpaid'/'failed',
- * menyimpan payments/{orderId}, dan memperbarui status tagihan menjadi 'pending'.
+ * Membuat transaksi Midtrans Snap Sandbox untuk tagihan 'unpaid'/'failed', atau mengembalikan
+ * order terakhir bila tagihan masih 'pending' dan berumur < 60 menit (membuat order baru bila >= 60 menit).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (!allowMethod(req, res, 'POST')) return;
@@ -67,8 +91,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (bill.userId !== user.uid) {
       throw new ApiHttpError('FORBIDDEN', 'Tagihan ini bukan milikmu.');
     }
-    if (bill.status !== 'unpaid' && bill.status !== 'failed') {
-      throw new ApiHttpError('CONFLICT', 'Tagihan sedang diproses atau sudah lunas.');
+
+    const initialStatus = bill.status;
+    if (initialStatus === 'success') {
+      throw new ApiHttpError('CONFLICT', 'Tagihan sudah lunas.');
+    }
+    if (initialStatus !== 'unpaid' && initialStatus !== 'failed' && initialStatus !== 'pending') {
+      throw new ApiHttpError('CONFLICT', 'Tagihan tidak dapat dibayar saat ini.');
+    }
+
+    const initialLastOrderId = typeof bill.lastOrderId === 'string' ? bill.lastOrderId : '';
+
+    if (initialStatus === 'pending' && initialLastOrderId) {
+      const lastPaySnap = await db.collection('payments').doc(initialLastOrderId).get();
+      if (lastPaySnap.exists) {
+        const lastPay = lastPaySnap.data()!;
+        const redirectUrl = typeof lastPay.redirectUrl === 'string' ? lastPay.redirectUrl : '';
+        const createdAt = lastPay.createdAt;
+        const isTimestamp = createdAt instanceof Timestamp || typeof (createdAt as { toMillis?: unknown })?.toMillis === 'function';
+        if (redirectUrl && isTimestamp) {
+          const createdAtMs = (createdAt as { toMillis: () => number }).toMillis();
+          const snapToken = extractSnapToken(redirectUrl);
+          if (snapToken && Date.now() - createdAtMs < PAYMENT_EXPIRY_MS) {
+            res.status(200).json({
+              orderId: initialLastOrderId,
+              snapToken,
+              redirectUrl,
+            } satisfies CreatePaymentResponse);
+            return;
+          }
+        }
+      }
     }
 
     const amount = typeof bill.amount === 'number' ? Math.round(bill.amount) : 0;
@@ -87,6 +140,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const customerEmail =
       typeof bill.userEmail === 'string' && bill.userEmail ? bill.userEmail : user.email;
+    const startTime = formatWibStartTime(Date.now());
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SNAP_TIMEOUT_MS);
@@ -109,6 +163,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           },
           customer_details: {
             email: customerEmail,
+          },
+          page_expiry: {
+            duration: PAYMENT_EXPIRY_MINUTES,
+            unit: 'minutes',
+          },
+          expiry: {
+            start_time: startTime,
+            unit: 'minutes',
+            duration: PAYMENT_EXPIRY_MINUTES,
           },
         }),
         signal: controller.signal,
@@ -144,8 +207,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if (!freshBill.exists) {
         throw new ApiHttpError('NOT_FOUND', 'Tagihan tidak ditemukan.');
       }
-      const freshStatus = freshBill.data()?.status;
-      if (freshStatus !== 'unpaid' && freshStatus !== 'failed') {
+      const freshData = freshBill.data()!;
+      const freshStatus = freshData.status;
+      const freshLastOrderId =
+        typeof freshData.lastOrderId === 'string' ? freshData.lastOrderId : '';
+      const canUpdate =
+        freshStatus === 'unpaid' ||
+        freshStatus === 'failed' ||
+        (initialStatus === 'pending' &&
+          freshStatus === 'pending' &&
+          freshLastOrderId === initialLastOrderId);
+
+      if (!canUpdate) {
         throw new ApiHttpError('CONFLICT', 'Tagihan sedang diproses atau sudah lunas.');
       }
 

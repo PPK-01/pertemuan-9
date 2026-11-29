@@ -101,7 +101,14 @@ export default function PraktikanDetailTagihanScreen() {
   const mk = mataKuliahById[bill.mataKuliahId];
   const display = resolveBillDisplay(bill, session, lab, mk);
   const nominalText = formatRupiah(bill.amount);
-  const canPay = bill.status === 'unpaid' || bill.status === 'failed';
+  const canPay =
+    bill.status === 'unpaid' || bill.status === 'failed' || bill.status === 'pending';
+  const payButtonLabel =
+    bill.status === 'failed'
+      ? 'Bayar ulang'
+      : bill.status === 'pending'
+        ? 'Lanjutkan pembayaran'
+        : 'Bayar';
 
   const handlePay = async () => {
     if (payingRef.current || !canPay || !isOnline) return;
@@ -179,7 +186,7 @@ export default function PraktikanDetailTagihanScreen() {
           {canPay ? (
             <View style={styles.paySection}>
               <Button
-                label={bill.status === 'failed' ? 'Bayar ulang' : 'Bayar'}
+                label={payButtonLabel}
                 onPress={() => void handlePay()}
                 loading={isPaying}
                 disabled={!isOnline}
