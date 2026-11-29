@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { AppBar } from '@/components/ui/AppBar';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -154,6 +155,13 @@ export default function PraktikanTagihanListScreen() {
                   </View>
                 </View>
               </Card>
+
+              <Button
+                label="Riwayat pembayaran"
+                variant="secondary"
+                onPress={() => router.push('/praktikan/tagihan/riwayat')}
+                accessibilityLabel="Buka riwayat pembayaran"
+              />
 
               <View
                 role="radiogroup"

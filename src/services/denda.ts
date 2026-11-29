@@ -8,7 +8,16 @@ import {
 import type { DocumentData } from 'firebase/firestore';
 
 import { env } from '@/config/env';
-import type { Bill, BillStatus, ErrorCode, MataKuliah, Result, User } from '@/types';
+import type {
+  Bill,
+  BillStatus,
+  ErrorCode,
+  MataKuliah,
+  Payment,
+  PaymentStatus,
+  Result,
+  User,
+} from '@/types';
 import type {
   ApiError,
   ApiErrorCode,
@@ -46,11 +55,18 @@ function toIsoString(value: unknown, fallback = ''): string {
 }
 
 const VALID_BILL_STATUSES: readonly BillStatus[] = ['unpaid', 'pending', 'success', 'failed'];
+const VALID_PAYMENT_STATUSES: readonly PaymentStatus[] = ['pending', 'success', 'failed'];
 
 function toBillStatus(value: unknown): BillStatus {
   return typeof value === 'string' && VALID_BILL_STATUSES.includes(value as BillStatus)
     ? (value as BillStatus)
     : 'unpaid';
+}
+
+function toPaymentStatus(value: unknown): PaymentStatus {
+  return typeof value === 'string' && VALID_PAYMENT_STATUSES.includes(value as PaymentStatus)
+    ? (value as PaymentStatus)
+    : 'pending';
 }
 
 function toBill(id: string, data: DocumentData): Bill {
@@ -72,6 +88,27 @@ function toBill(id: string, data: DocumentData): Bill {
     ...(typeof data.lastOrderId === 'string' && data.lastOrderId
       ? { lastOrderId: data.lastOrderId }
       : {}),
+  };
+}
+
+function toPayment(id: string, data: DocumentData): Payment {
+  const settledAt = toIsoString(data.settledAt);
+  return {
+    id,
+    billId: typeof data.billId === 'string' ? data.billId : '',
+    userId: typeof data.userId === 'string' ? data.userId : '',
+    amount: typeof data.amount === 'number' ? data.amount : 0,
+    status: toPaymentStatus(data.status),
+    midtransStatus: typeof data.midtransStatus === 'string' ? data.midtransStatus : '',
+    ...(typeof data.paymentType === 'string' && data.paymentType
+      ? { paymentType: data.paymentType }
+      : {}),
+    ...(typeof data.redirectUrl === 'string' && data.redirectUrl
+      ? { redirectUrl: data.redirectUrl }
+      : {}),
+    createdAt: toIsoString(data.createdAt, new Date().toISOString()),
+    updatedAt: toIsoString(data.updatedAt, new Date().toISOString()),
+    ...(settledAt ? { settledAt } : {}),
   };
 }
 
@@ -180,6 +217,39 @@ export function listenBillsForPraktikan(
     },
     (error) => {
       devWarn('bills', error);
+      if (onError) onError(error);
+    },
+  );
+}
+
+function paymentSortMillis(p: Payment): number {
+  const iso = p.settledAt || p.updatedAt || p.createdAt;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Mendengarkan riwayat percobaan pembayaran milik praktikan secara realtime (FR-78). */
+export function listenPaymentsForPraktikan(
+  user: User,
+  onData: (payments: Payment[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  if (!isFirebaseReady || !db) {
+    onData([]);
+    return () => undefined;
+  }
+
+  const q = query(collection(db, 'payments'), where('userId', '==', user.id));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((docSnap) => toPayment(docSnap.id, docSnap.data()))
+        .sort((a, b) => paymentSortMillis(b) - paymentSortMillis(a));
+      onData(list);
+    },
+    (error) => {
+      devWarn('payments', error);
       if (onError) onError(error);
     },
   );
