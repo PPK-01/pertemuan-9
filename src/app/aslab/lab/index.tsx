@@ -30,11 +30,13 @@ type FlashState = { id: number; message: string };
 function LabRow({
   lab,
   onPress,
+  onAnggota,
   onDelete,
   deleteDisabled,
 }: {
   lab: Lab;
   onPress: () => void;
+  onAnggota: () => void;
   onDelete: () => void;
   deleteDisabled?: boolean;
 }) {
@@ -52,21 +54,34 @@ function LabRow({
         </Text>
         {lab.gedung ? <Text style={styles.rowMeta}>{lab.gedung}</Text> : null}
         <Text style={styles.rowMeta}>{`Radius ${lab.radiusM} m · Toleransi ${grace} mnt`}</Text>
+        <Text style={styles.rowMeta}>
+          {`${lab.praktikanEmails?.length ?? 0} praktikan · ${lab.asprakEmails?.length ?? 0} Asprak`}
+        </Text>
       </Pressable>
-      <Pressable
-        onPress={onDelete}
-        disabled={deleteDisabled}
-        role="button"
-        accessibilityLabel={`Hapus lab ${lab.nama}`}
-        accessibilityState={{ disabled: deleteDisabled }}
-        style={({ pressed }) => [
-          styles.deleteButton,
-          pressed && { opacity: PRESSED_OPACITY },
-          deleteDisabled && { opacity: 0.5 },
-        ]}
-      >
-        <Text style={styles.deleteLabel}>Hapus</Text>
-      </Pressable>
+      <View style={styles.rowActions}>
+        <Pressable
+          onPress={onAnggota}
+          role="button"
+          accessibilityLabel={`Kelola anggota lab ${lab.nama}`}
+          style={({ pressed }) => [styles.actionButton, pressed && { opacity: PRESSED_OPACITY }]}
+        >
+          <Text style={styles.actionLabel}>Anggota</Text>
+        </Pressable>
+        <Pressable
+          onPress={onDelete}
+          disabled={deleteDisabled}
+          role="button"
+          accessibilityLabel={`Hapus lab ${lab.nama}`}
+          accessibilityState={{ disabled: deleteDisabled }}
+          style={({ pressed }) => [
+            styles.actionButton,
+            pressed && { opacity: PRESSED_OPACITY },
+            deleteDisabled && { opacity: 0.5 },
+          ]}
+        >
+          <Text style={styles.deleteLabel}>Hapus</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -99,6 +114,13 @@ export default function AslabLabListScreen() {
     router.push({
       pathname: '/aslab/lab/form',
       params: { id: lab.id, mkId, mkNama },
+    } as unknown as Href);
+  }
+
+  function openAnggota(lab: Lab) {
+    router.push({
+      pathname: '/aslab/anggota/[labId]',
+      params: { labId: lab.id, labNama: lab.nama },
     } as unknown as Href);
   }
 
@@ -142,6 +164,7 @@ export default function AslabLabListScreen() {
             <LabRow
               lab={item}
               onPress={() => openEdit(item)}
+              onAnggota={() => openAnggota(item)}
               onDelete={() => {
                 setDeleteError(null);
                 setLabToDelete(item);
@@ -205,13 +228,15 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, gap: spacing.xs },
   rowTitle: { ...typography.body, color: colors.text, fontWeight: '600' },
   rowMeta: { ...typography.caption, color: colors.textMuted },
-  deleteButton: {
+  rowActions: { gap: spacing.xs, alignItems: 'flex-end' },
+  actionButton: {
     minHeight: 44,
     minWidth: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
   },
+  actionLabel: { ...typography.label, color: colors.primary },
   deleteLabel: { ...typography.label, color: colors.feedback.danger.text },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   addButton: { padding: spacing.lg, gap: spacing.sm },
