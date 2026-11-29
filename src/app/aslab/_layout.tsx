@@ -9,6 +9,7 @@ import { colors } from '@/theme/colors';
 import { useCurrentUser } from '@/store/appStore';
 import { useAslabStore } from '@/store/aslabStore';
 import { listenAslabLabs } from '@/services/aslab';
+import { mapFirebaseError } from '@/services/errors';
 
 export default function AslabLayout() {
   const currentUser = useCurrentUser();
@@ -56,7 +57,7 @@ export default function AslabLayout() {
         setLabsSync('ready');
       },
       (err) => {
-        setLabsSync('error', err.message);
+        setLabsSync('error', mapFirebaseError(err).message);
       },
     );
 

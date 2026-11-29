@@ -10,6 +10,7 @@ import {
   listenAslabSessions,
   listenMataKuliah,
 } from '@/services/aslab';
+import { mapFirebaseError } from '@/services/errors';
 import type { Bill, Lab, MataKuliah, Session } from '@/types';
 
 type SyncStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -93,7 +94,7 @@ export const useAslabStore = create<AslabState>((set, get) => ({
         set({ mataKuliah: list, mataKuliahSync: 'ready', mataKuliahError: null });
       },
       (err) => {
-        set({ mataKuliahSync: 'error', mataKuliahError: err.message });
+        set({ mataKuliahSync: 'error', mataKuliahError: mapFirebaseError(err).message });
       },
     );
 
@@ -140,7 +141,7 @@ export const useAslabStore = create<AslabState>((set, get) => ({
         set({ sessions, sessionsSync: 'ready', sessionsError: null });
       },
       (err) => {
-        set({ sessionsSync: 'error', sessionsError: err.message });
+        set({ sessionsSync: 'error', sessionsError: mapFirebaseError(err).message });
       },
     );
 
@@ -150,7 +151,7 @@ export const useAslabStore = create<AslabState>((set, get) => ({
         set({ bills, billsSync: 'ready', billsError: null });
       },
       (err) => {
-        set({ billsSync: 'error', billsError: err.message });
+        set({ billsSync: 'error', billsError: mapFirebaseError(err).message });
       },
     );
 
