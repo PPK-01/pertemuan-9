@@ -156,6 +156,10 @@ export default function AslabIndexScreen() {
 
         <View style={styles.footer}>
           <Button
+            label="Bulk Insert"
+            onPress={() => router.push({ pathname: '/aslab/bulk' } as unknown as Href)}
+          />
+          <Button
             label="Keluar"
             variant="danger"
             onPress={() => void handleLogout()}

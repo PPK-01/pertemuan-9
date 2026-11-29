@@ -9,6 +9,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -16,6 +17,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import type { DocumentData, Unsubscribe } from 'firebase/firestore';
 import { db, isFirebaseReady } from './firebase';
@@ -23,6 +25,7 @@ import { devWarn } from './devLog';
 import { mapFirebaseError } from './errors';
 import { normalizeEmail, DEFAULT_GRACE_MINUTES, MIN_GRACE_MINUTES, MAX_GRACE_MINUTES } from '@/constants/denda';
 import type { CreateLabInput, Lab, MataKuliah, Result, UpdateLabInput } from '@/types';
+import type { BulkLabValues, BulkRow } from '@/types/bulk';
 import { createId } from '@/utils/id';
 
 // ── MataKuliah ────────────────────────────────────────────────────────────────
@@ -432,6 +435,89 @@ export async function deleteAslabLab(labId: string): Promise<Result> {
     }
 
     await deleteDoc(doc(db, 'labs', labId));
+    return { ok: true, data: undefined };
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    return { ok: false, code: mapped.code, message: mapped.message };
+  }
+}
+
+// ── Bulk Insert (Tahap 2 – FR-63 s.d. FR-65, alur review FR-67) ──────────────────
+
+export async function submitBulkLabInsert(
+  mataKuliahId: string,
+  rows: BulkRow<BulkLabValues>[],
+  userId: string,
+): Promise<Result> {
+  const accepted = rows.filter((r) => r.status === 'accepted');
+  if (accepted.length === 0) {
+    return { ok: true, data: undefined };
+  }
+  if (!isFirebaseReady || !db) {
+    return { ok: false, code: 'NO_CONNECTION', message: 'Firebase belum siap.' };
+  }
+
+  try {
+    const batch = writeBatch(db);
+    for (const row of accepted) {
+      batch.set(doc(db, 'labs', createId('lab')), {
+        nama: row.values.nama.trim(),
+        gedung: row.values.gedung.trim(),
+        lat: Number(row.values.lat),
+        lng: Number(row.values.lng),
+        radiusM: Number(row.values.radiusM),
+        mataKuliahId,
+        praktikanEmails: [],
+        asprakEmails: [],
+        graceMinutes:
+          row.values.graceMinutes.trim() === ''
+            ? DEFAULT_GRACE_MINUTES
+            : Number(row.values.graceMinutes),
+        createdBy: userId,
+        createdAt: serverTimestamp(),
+        updatedBy: userId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    return { ok: false, code: mapped.code, message: mapped.message };
+  }
+}
+
+export async function submitBulkMemberInsert(
+  labId: string,
+  kind: 'praktikan' | 'asprak',
+  rows: BulkRow<{ email: string }>[],
+  userId: string,
+): Promise<Result> {
+  const accepted = rows.filter((r) => r.status === 'accepted');
+  if (accepted.length === 0) {
+    return { ok: true, data: undefined };
+  }
+  if (!isFirebaseReady || !db) {
+    return { ok: false, code: 'NO_CONNECTION', message: 'Firebase belum siap.' };
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const field = kind === 'praktikan' ? 'praktikanEmails' : 'asprakEmails';
+    const labDocRef = doc(db, 'labs', labId);
+    const snap = await getDoc(labDocRef);
+    const data = snap.data() ?? {};
+    const current: string[] = Array.isArray(data[field]) ? (data[field] as string[]) : [];
+    const nextEmails = Array.from(
+      new Set([...current, ...accepted.map((r) => r.values.email.trim().toLowerCase())]),
+    );
+    batch.set(labDocRef, {
+      ...data,
+      [field]: nextEmails,
+      updatedBy: userId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
     return { ok: true, data: undefined };
   } catch (error) {
     const mapped = mapFirebaseError(error);
