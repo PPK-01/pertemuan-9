@@ -6,6 +6,7 @@
  * Kepemilikan file: Ibrahim. Jangan edit dari PR Dhimas/Elang.
  */
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -508,6 +509,30 @@ export async function submitBulkMemberInsert(
     // sehingga dokumen hasil tetap lolos validLab pada rules.
     await updateDoc(doc(db, 'labs', labId), {
       [kind === 'praktikan' ? 'praktikanEmails' : 'asprakEmails']: arrayUnion(...emails),
+      updatedBy: userId,
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    return { ok: false, code: mapped.code, message: mapped.message };
+  }
+}
+
+/** Menghapus satu anggota (praktikan atau Asprak) dari daftar email lab. */
+export async function removeLabMember(
+  labId: string,
+  kind: 'praktikan' | 'asprak',
+  email: string,
+  userId: string,
+): Promise<Result> {
+  if (!isFirebaseReady || !db) {
+    return { ok: false, code: 'NO_CONNECTION', message: 'Firebase belum siap.' };
+  }
+
+  try {
+    await updateDoc(doc(db, 'labs', labId), {
+      [kind === 'praktikan' ? 'praktikanEmails' : 'asprakEmails']: arrayRemove(normalizeEmail(email)),
       updatedBy: userId,
       updatedAt: serverTimestamp(),
     });
