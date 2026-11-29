@@ -4,7 +4,7 @@
  * Hanya berisi state yang dibutuhkan oleh fitur Aslab (FR-60 s.d. FR-70).
  */
 import { create } from 'zustand';
-import { listenMataKuliah } from '@/services/aslab';
+import { getRegisteredUserEmails, listenMataKuliah } from '@/services/aslab';
 import type { Lab, MataKuliah } from '@/types';
 
 type SyncStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -20,6 +20,11 @@ interface AslabState {
   labsSync: SyncStatus;
   labsError: string | null;
 
+  // ── Email akun terdaftar (koleksi users; untuk peringatan bulk anggota) ──
+  registeredEmails: string[];
+  registeredEmailsSync: SyncStatus;
+  registeredEmailsError: string | null;
+
   // ── Listener cleanup ─────────────────────────────────────────────
   _cleanupMataKuliah: (() => void) | null;
   _cleanupLabs: (() => void) | null;
@@ -29,6 +34,7 @@ interface AslabState {
   stopListenMataKuliah: () => void;
   setLabs: (labs: Lab[]) => void;
   setLabsSync: (status: SyncStatus, error?: string | null) => void;
+  loadRegisteredEmails: () => Promise<void>;
   reset: () => void;
 }
 
@@ -39,6 +45,9 @@ export const useAslabStore = create<AslabState>((set, get) => ({
   labs: [],
   labsSync: 'idle',
   labsError: null,
+  registeredEmails: [],
+  registeredEmailsSync: 'idle',
+  registeredEmailsError: null,
   _cleanupMataKuliah: null,
   _cleanupLabs: null,
 
@@ -79,6 +88,17 @@ export const useAslabStore = create<AslabState>((set, get) => ({
     set({ labsSync: status, labsError: error ?? null });
   },
 
+  loadRegisteredEmails: async () => {
+    if (get().registeredEmailsSync === 'loading') return;
+    set({ registeredEmailsSync: 'loading', registeredEmailsError: null });
+    const res = await getRegisteredUserEmails();
+    if (res.ok) {
+      set({ registeredEmails: res.data, registeredEmailsSync: 'ready', registeredEmailsError: null });
+    } else {
+      set({ registeredEmailsSync: 'error', registeredEmailsError: res.message });
+    }
+  },
+
   reset: () => {
     get()._cleanupMataKuliah?.();
     get()._cleanupLabs?.();
@@ -89,6 +109,9 @@ export const useAslabStore = create<AslabState>((set, get) => ({
       labs: [],
       labsSync: 'idle',
       labsError: null,
+      registeredEmails: [],
+      registeredEmailsSync: 'idle',
+      registeredEmailsError: null,
       _cleanupMataKuliah: null,
       _cleanupLabs: null,
     });
@@ -101,3 +124,7 @@ export const useAslabMataKuliah = () => useAslabStore((s) => s.mataKuliah);
 export const useAslabMataKuliahSync = () => useAslabStore((s) => s.mataKuliahSync);
 export const useAslabLabs = () => useAslabStore((s) => s.labs);
 export const useAslabLabsSync = () => useAslabStore((s) => s.labsSync);
+export const useAslabLabsError = () => useAslabStore((s) => s.labsError);
+export const useAslabRegisteredEmails = () => useAslabStore((s) => s.registeredEmails);
+export const useAslabRegisteredEmailsSync = () => useAslabStore((s) => s.registeredEmailsSync);
+export const useAslabRegisteredEmailsError = () => useAslabStore((s) => s.registeredEmailsError);
