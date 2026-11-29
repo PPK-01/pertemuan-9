@@ -28,7 +28,8 @@ export default function IzinListScreen() {
   const izinSync = useSyncState('izin');
   const izinRetry = useSyncRetry(IZIN_SYNC_KEYS);
   const syncError = izinSync === 'error';
-  const loadingInitial = izinSync === 'loading' && izinList.length === 0;
+  const loadingInitial =
+    (izinSync === 'idle' || izinSync === 'loading') && izinList.length === 0;
 
   const sessionMap = new Map(sessions.map((s) => [s.id, s]));
 
@@ -146,10 +147,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   sectionTitle: {
-    ...typography.label,
+    ...typography.heading,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '700',
   },
   countText: {
     ...typography.caption,
