@@ -1,56 +1,59 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { router } from 'expo-router';
 
-import { AppBar } from '@/components/ui/AppBar';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Screen } from '@/components/ui/Screen';
+import { LoadingState } from '@/components/ui/LoadingState';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { type BulkColumn, type BulkKind, type BulkLabValues, type BulkRow } from '../../../types/bulk';
-import { parseBulkRows } from '../utils/csvParser';
-import { BULK_LAB_COLUMNS, BULK_MEMBER_COLUMNS, validateBulkLabRow, validateBulkMemberRow } from '../utils/columns';
+import type { BulkColumn, BulkKind, BulkRow, BulkValuesByKind } from '@/types/bulk';
+
+import { BULK_COLUMNS_BY_KIND, validateBulkRows } from '../utils/columns';
+import type { BulkValidationContext } from '../utils/columns';
+import { parseBulkCsv } from '../utils/csvParser';
 import { shareTemplate } from '../utils/template';
 import { BulkReviewList } from './BulkReviewList';
 
-export type BulkImportScreenProps<T> = {
-  kind: BulkKind;
-  onSubmit: (rows: BulkRow<T>[]) => void;
+export type BulkImportScreenProps<K extends BulkKind> = {
+  kind: K;
+  /** Menerima baris berstatus accepted. */
+  onSubmit: (rows: BulkRow<BulkValuesByKind[K]>[]) => void;
   submitting?: boolean;
-  knownEmails: Set<string>;
-  existingLabNames?: string[];
+  context: BulkValidationContext;
 };
 
-const KIND_LABEL: Record<string, string> = {
+const KIND_LABEL: Record<BulkKind, string> = {
   lab: 'Bulk Lab',
   praktikan: 'Bulk Praktikan',
   asprak: 'Bulk Asprak',
 };
 
-const EXPECTED_HEADERS: Record<string, string[]> = {
-  lab: ['nama', 'gedung', 'lat', 'lng', 'radiusM', 'graceMinutes'],
-  praktikan: ['email', 'nama'],
-  asprak: ['email', 'nama'],
-};
+/**
+ * Isi layar bulk insert (tanpa AppBar/Screen: dipasang oleh route). Fase form lalu fase review.
+ * Pada fase review, komponen mengisi sisa tinggi induk (flex: 1) agar FlatList tervirtualisasi.
+ */
+export default function BulkImportScreen<K extends BulkKind>(props: BulkImportScreenProps<K>) {
+  const { kind, onSubmit, submitting = false, context } = props;
+  type Values = BulkValuesByKind[K];
 
-export default function BulkImportScreen<T>(props: BulkImportScreenProps<T>) {
-  const { kind, onSubmit, submitting = false, knownEmails, existingLabNames = [] } = props;
   const [phase, setPhase] = useState<'form' | 'review'>('form');
-  const [rows, setRows] = useState<BulkRow<T>[]>([]);
-  const [columns, setColumns] = useState<BulkColumn<T>[]>([]);
-  const [rowCount, setRowCount] = useState(0);
+  const [rows, setRows] = useState<BulkRow<Values>[]>([]);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const columns = BULK_COLUMNS_BY_KIND[kind] as unknown as BulkColumn<Values>[];
+  const title = KIND_LABEL[kind];
+
+  const revalidate = (next: BulkRow<Values>[]) => validateBulkRows(kind, next, context);
 
   const downloadTemplate = async () => {
     try {
       await shareTemplate(kind);
     } catch {
-      Alert.alert('Error', 'Tidak dapat membagikan template.');
+      Alert.alert('Gagal', 'Tidak dapat membagikan template.');
     }
   };
 
@@ -61,130 +64,100 @@ export default function BulkImportScreen<T>(props: BulkImportScreenProps<T>) {
         copyToCacheDirectory: true,
       });
       if (result.canceled) return;
-      const uri = result.assets[0].uri;
       setLoading(true);
       setStatus('Membaca file …');
-      const content = await FileSystem.readAsStringAsync(uri, {
+      const content = await FileSystem.readAsStringAsync(result.assets[0].uri, {
         encoding: FileSystem.EncodingType.UTF8,
       });
 
-      const firstLine = content.split(/\r?\n/)[0] ?? '';
-      const commaCount = (firstLine.match(/,/g) ?? []).length;
-      const semicolonCount = (firstLine.match(/;/g) ?? []).length;
-      const delimiter = semicolonCount > commaCount ? ';' : ',';
-      const rawHeaders = firstLine.split(delimiter).map((h) => h.trim());
-      const expected = EXPECTED_HEADERS[kind];
-      const ok = expected.every((h) => rawHeaders.includes(h));
-      if (!ok) {
-        Alert.alert(
-          'Format tidak sesuai',
-          'Format file tidak sesuai template. Unduh template lalu coba lagi.',
-        );
-        setLoading(false);
+      setStatus('Mengurai CSV …');
+      const parsed = parseBulkCsv(content, kind);
+      if (!parsed.ok) {
         setStatus('');
+        Alert.alert(parsed.code === 'HEADER_MISMATCH' ? 'Format tidak sesuai' : 'Batas baris', parsed.message);
         return;
       }
-
-      setStatus('Mengurai CSV …');
-      let parsed: BulkRow<T>[];
-      if (kind === 'lab') {
-        const validated = parseBulkRows<BulkLabValues>(content).map((row) =>
-          validateBulkLabRow(row, existingLabNames),
-        );
-        parsed = validated as unknown as BulkRow<T>[];
-        setColumns(BULK_LAB_COLUMNS as unknown as BulkColumn<T>[]);
-      } else {
-        const validated = parseBulkRows<{ email: string }>(content).map((row) =>
-          validateBulkMemberRow(row, knownEmails),
-        );
-        parsed = validated as unknown as BulkRow<T>[];
-        setColumns(BULK_MEMBER_COLUMNS as unknown as BulkColumn<T>[]);
-      }
-      setRows(parsed);
-      setRowCount(parsed.length);
-      setStatus(`Terbaca ${parsed.length} baris`);
+      setRows(revalidate(parsed.rows));
+      setStatus(`Terbaca ${parsed.rows.length} baris`);
       setPhase('review');
     } catch {
-      Alert.alert('Error', 'Gagal memproses file CSV.');
+      setStatus('');
+      Alert.alert('Gagal', 'Gagal memproses file CSV.');
     } finally {
       setLoading(false);
     }
   };
 
-  const accept = (rowNumber: number) => {
+  const setStatusOf = (rowNumber: number, next: 'accepted' | 'rejected') => {
+    // Menolak baris mengubah hasil deteksi duplikat baris lain, jadi seluruh baris dihitung ulang.
     setRows((prev) =>
-      prev.map((r) => (r.rowNumber === rowNumber ? { ...r, status: 'accepted' as const } : r)),
+      revalidate(prev.map((row) => (row.rowNumber === rowNumber ? { ...row, status: next } : row))),
     );
   };
 
-  const reject = (rowNumber: number) => {
+  const changeRow = (rowNumber: number, key: keyof Values & string, value: string) => {
     setRows((prev) =>
-      prev.map((r) => (r.rowNumber === rowNumber ? { ...r, status: 'rejected' as const } : r)),
-    );
-  };
-
-  const changeRow = (rowNumber: number, key: keyof T & string, value: string) => {
-    setRows((prev) =>
-      prev.map((r) =>
-        r.rowNumber === rowNumber ? { ...r, values: { ...r.values, [key]: value } } : r,
+      revalidate(
+        prev.map((row) =>
+          row.rowNumber === rowNumber ? { ...row, values: { ...row.values, [key]: value } } : row,
+        ),
       ),
     );
   };
 
   const acceptAllValid = () => {
     setRows((prev) =>
-      prev.map((r) =>
-        r.status === 'pending' && Object.keys(r.errors).length === 0
-          ? { ...r, status: 'accepted' as const }
-          : r,
+      prev.map((row) =>
+        row.status === 'pending' && Object.keys(row.errors).length === 0
+          ? { ...row, status: 'accepted' as const }
+          : row,
       ),
     );
   };
 
   const submit = () => {
-    const accepted = rows.filter((r) => r.status === 'accepted');
+    if (submitting) return;
+    const accepted = rows.filter((row) => row.status === 'accepted' && Object.keys(row.errors).length === 0);
+    if (accepted.length === 0) return;
     onSubmit(accepted);
   };
 
-  const title = KIND_LABEL[kind] ?? 'Bulk Insert';
+  if (phase === 'review') {
+    return (
+      <View style={styles.container}>
+        <BulkReviewList
+          kind={kind}
+          rows={rows}
+          columns={columns}
+          onChangeRow={changeRow}
+          onAccept={(rowNumber) => setStatusOf(rowNumber, 'accepted')}
+          onReject={(rowNumber) => setStatusOf(rowNumber, 'rejected')}
+          onAcceptAllValid={acceptAllValid}
+          onSubmit={submit}
+          submitting={submitting}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      <AppBar subtitle={title} canGoBack onGoBack={() => router.back()} />
-      <Screen scroll edges={['left', 'right', 'bottom']}>
-        {phase === 'form' ? (
-          <>
-            <Text style={styles.title}>{title}</Text>
-            <Text style={styles.subtitle}>
-              Unduh template CSV, unggah berkas, lalu periksa daftar sebelum disimpan.
-            </Text>
-            <View style={styles.actions}>
-              <Button label="Unduh Template CSV" onPress={() => void downloadTemplate()} />
-              <Button label="Pilih CSV" onPress={() => void importCsv()} loading={loading} disabled={loading} />
-            </View>
-            {loading ? <ActivityIndicator style={styles.spacer} /> : null}
-            {status !== '' ? <Text style={styles.status}>{status}</Text> : null}
-            {rowCount === 0 ? (
-              <EmptyState
-                title="Belum ada file"
-                message="Unduh template, sesuaikan isi CSV, lalu unggah file untuk direview."
-              />
-            ) : null}
-          </>
-        ) : (
-          <BulkReviewList
-            kind={kind}
-            rows={rows}
-            columns={columns}
-            onChangeRow={changeRow}
-            onAccept={accept}
-            onReject={reject}
-            onAcceptAllValid={acceptAllValid}
-            onSubmit={submit}
-            submitting={submitting}
-          />
-        )}
-      </Screen>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.subtitle}>
+        Unduh template CSV, unggah berkas, lalu periksa daftar sebelum disimpan.
+      </Text>
+      <View style={styles.actions}>
+        <Button label="Unduh Template CSV" onPress={() => void downloadTemplate()} variant="secondary" />
+        <Button label="Pilih CSV" onPress={() => void importCsv()} loading={loading} disabled={loading} />
+      </View>
+      {loading ? <LoadingState label={status} /> : null}
+      {!loading && status !== '' ? <Text style={styles.status}>{status}</Text> : null}
+      {!loading ? (
+        <EmptyState
+          title="Belum ada file"
+          message="Unduh template, sesuaikan isi CSV, lalu unggah file untuk direview."
+        />
+      ) : null}
     </View>
   );
 }
@@ -194,6 +167,5 @@ const styles = StyleSheet.create({
   title: { ...typography.heading, color: colors.text },
   subtitle: { ...typography.caption, color: colors.textMuted },
   actions: { gap: spacing.sm, marginTop: spacing.md },
-  spacer: { height: 12 },
-  status: { marginTop: 8, textAlign: 'center' },
+  status: { ...typography.caption, color: colors.textMuted, textAlign: 'center', marginTop: spacing.sm },
 });

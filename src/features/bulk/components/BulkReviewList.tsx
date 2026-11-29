@@ -4,9 +4,9 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
 import { colors } from '@/theme/colors';
-import { layout, radius, spacing } from '@/theme/spacing';
+import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { type BulkColumn, type BulkReviewProps, type BulkRow, type BulkRowStatus } from '../../../types/bulk';
+import type { BulkReviewProps, BulkRow, BulkRowStatus } from '@/types/bulk';
 
 const STATUS_LABEL: Record<BulkRowStatus, string> = {
   pending: 'Menunggu',
@@ -84,7 +84,7 @@ export function BulkReviewList<T>(props: BulkReviewProps<T>) {
                 {column.label}
                 {column.required ? ' *' : ''}
               </Text>
-              {isEditing && editingRowNumber === item.rowNumber && draft ? (
+              {isEditing && draft ? (
                 <TextField
                   label={column.label}
                   value={draft[column.key] ?? ''}
@@ -99,17 +99,18 @@ export function BulkReviewList<T>(props: BulkReviewProps<T>) {
               ) : (
                 <Text style={styles.fieldValue}>{value || '—'}</Text>
               )}
-              {error ? <Text style={styles.error}>{error}</Text> : null}
-              {item.warnings.map((warning) => (
-                <Text key={warning} style={styles.warning}>
-                  {warning}
-                </Text>
-              ))}
+              {error && !(isEditing && draft) ? <Text style={styles.error}>{error}</Text> : null}
             </View>
           );
         })}
 
-        {isEditing && editingRowNumber === item.rowNumber && draft ? (
+        {item.warnings.map((warning) => (
+          <Text key={warning} style={styles.warning}>
+            {warning}
+          </Text>
+        ))}
+
+        {isEditing && draft ? (
           <View style={styles.editActions}>
             <Button label="Simpan" onPress={() => saveEdit(item)} variant="secondary" disabled={submitting} />
             <Button label="Batal" onPress={cancelEdit} variant="ghost" disabled={submitting} />
@@ -148,6 +149,8 @@ export function BulkReviewList<T>(props: BulkReviewProps<T>) {
         keyExtractor={(item) => String(item.rowNumber)}
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
+        style={styles.list}
+        keyboardShouldPersistTaps="handled"
         ItemSeparatorComponent={ListSeparator}
         ListEmptyComponent={<Text style={styles.empty}>Tidak ada baris untuk direview.</Text>}
       />
@@ -175,6 +178,7 @@ function ListSeparator() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  list: { flex: 1 },
   listContent: { paddingBottom: spacing.lg },
   empty: { ...typography.body, color: colors.textMuted, textAlign: 'center', paddingVertical: spacing.xl },
   separator: { height: spacing.sm },
@@ -197,7 +201,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
-    minHeight: layout.minTouch,
     alignItems: 'center',
     justifyContent: 'center',
   },
