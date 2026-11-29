@@ -1,6 +1,6 @@
 # SRS & Rencana Kerja Sprint 4: Aplikasi Presensi Praktikum "Rawuh" (Aslab, Keanggotaan Lab, Denda, dan Pembayaran)
 
-PM: Elang · Tim: Dhimas, Ibrahim · Sprint: 4 · Versi 4.0 (lanjutan SRS v3.3) · Repo: `PPK-01/pertemuan-9` · Batas pengerjaan: Senin 30 Nov 2026 pukul 23.59
+PM: Elang · Tim: Dhimas, Ibrahim · Sprint: 4 · Versi 4.1 (lanjutan SRS v3.3) · Repo: `PPK-01/pertemuan-9` · Batas pengerjaan: Senin 30 Nov 2026 pukul 23.59
 
 > **Versi sebelumnya:** SRS v1.3 (Sprint 1), v2.2 (Sprint 2), dan v3.3 (Sprint 3) di `docs/arsip/`. Rujukan "SRS v3 §x" di kode dan `DESIGN.md` mengacu ke v3.3. Rujukan baru sejak Sprint 4 ditulis "SRS v4 §x".
 
@@ -134,7 +134,7 @@ payments/{orderId}              { billId, userId, amount, status, midtransStatus
 ### 3.4 Alur Pembayaran
 
 ```
-[Praktikan] buka tagihan 'unpaid'/'failed' -> "Bayar"
+[Praktikan] buka tagihan 'unpaid'/'failed' -> "Bayar"  |  'pending' -> "Lanjutkan pembayaran"
   -> POST /api/payments/create { billId } -> server membuat transaksi Snap -> { orderId, snapToken, redirectUrl }
   -> tagihan 'pending'; aplikasi membuka redirectUrl dengan expo-web-browser
   -> praktikan menyelesaikan pembayaran di simulator Midtrans Sandbox
@@ -143,7 +143,7 @@ payments/{orderId}              { billId, userId, amount, status, midtransStatus
 [Aplikasi] status tagihan berubah lewat listener Firestore (bukan dari respons browser)
 ```
 
-Status hanya ditentukan dari webhook yang lolos verifikasi; kembalinya praktikan dari halaman Snap tidak menandai tagihan lunas.
+Status hanya ditentukan dari webhook yang lolos verifikasi; kembalinya praktikan dari halaman Snap tidak menandai tagihan lunas. Aturan order berlaku 60 menit dan kelanjutan pembayaran: kontrak §3.
 
 ### 3.5 Status Tagihan dan Pembayaran
 
@@ -183,7 +183,7 @@ Kolom **Status** membandingkan dengan SRS v3.3: *Tetap*, *Diubah*, atau *Baru*. 
 | FR-72 | Saat Asprak menutup sesi, sistem menentukan praktikan yang terlambat: waktu presensi (server) setelah `startAt + graceMinutes` lab. Presensi sebelum atau tepat pada batas toleransi dianggap tepat waktu. | Asprak → sistem | Baru | Must |
 | FR-73 | Setiap keterlambatan menghasilkan **tepat satu** tagihan bernominal tetap (Rp5.000) yang tertaut ke praktikan, sesi, dan catatan presensi. Praktikan dengan izin disetujui tercatat tidak hadir dengan izin dan tidak didenda. Pembayaran tidak mengubah status kehadiran. | Sistem | Baru | Must |
 | FR-74 | Praktikan melihat daftar tagihan denda beserta rincian (praktikum, sesi, tanggal, menit terlambat, nominal, status). | Praktikan | Baru | Must |
-| FR-75 | Praktikan membayar tagihan `unpaid`/`failed`: transaksi dibuat lewat backend, lalu praktikan diarahkan ke halaman pembayaran Midtrans Sandbox. Tidak ada secret key di aplikasi. | Praktikan | Baru | Must |
+| FR-75 | Praktikan membayar tagihan `unpaid`/`failed`: transaksi dibuat lewat backend, lalu praktikan diarahkan ke halaman pembayaran Midtrans Sandbox. Tagihan `pending` dapat dilanjutkan ("Lanjutkan pembayaran") dan membuka halaman pembayaran yang sama selama order masih berlaku (60 menit); setelah itu dibuat transaksi baru. Tidak ada secret key di aplikasi. | Praktikan | Baru | Must |
 | FR-76 | Status pembayaran (`pending`, `success`, `failed`) ditentukan dari callback/webhook Midtrans yang diverifikasi di backend, lalu status tagihan diperbarui. Notifikasi ganda tidak mengubah data dua kali. | Sistem | Baru | Must |
 | FR-77 | Praktikan menerima notifikasi saat tagihan baru dibuat (N7), pembayaran berhasil (N8), dan pembayaran gagal atau perlu tindakan lanjut (N9); diketuk membuka detail tagihan. | Praktikan | Baru | Must |
 | FR-78 | Halaman riwayat pembayaran menampilkan sesi, tanggal tagihan, nominal, waktu transaksi, dan status; tetap tersedia setelah aplikasi ditutup dan dibuka kembali (data dari Firestore). | Praktikan | Baru | Must |
@@ -234,6 +234,7 @@ Fungsi validasi berupa fungsi murni di `src/features/bulk/**` dan `src/features/
 | Gagal membuat denda setelah tutup sesi | "Sesi ditutup, tetapi denda belum dibuat. Coba lagi." | "Buat denda" |
 | Gagal membuat transaksi | "Pembayaran belum bisa dimulai. Periksa koneksi lalu coba lagi." | "Coba lagi" |
 | Kembali dari Snap tanpa status final | "Menunggu konfirmasi pembayaran dari Midtrans." | n/a (status berubah otomatis) |
+| Snap ditutup sebelum memilih metode | "Menunggu konfirmasi pembayaran dari Midtrans." | "Lanjutkan pembayaran" |
 | Pembayaran gagal/kedaluwarsa | "Pembayaran belum berhasil. Silakan bayar ulang." | "Bayar ulang" |
 
 Pesan error v3.3 tetap berlaku.
@@ -468,3 +469,4 @@ Catatan:
 | 2.0–2.2 | Sprint 2 (lihat SRS v2.2) |
 | 3.0–3.3 | Sprint 3 (lihat SRS v3.3) |
 | 4.0 | **Sprint 4.** PM Elang; developer Dhimas (domain denda, pembayaran, Asprak) dan Ibrahim (domain Aslab). Peran Aslab, lab sebagai rombongan per mata kuliah dengan keanggotaan email, bulk insert CSV dengan layar review generik, dashboard Aslab, perhitungan keterlambatan dengan grace period, tagihan denda dari server, pembayaran Midtrans Sandbox lewat Vercel Functions dengan verifikasi webhook, notifikasi N7–N9, riwayat pembayaran, finalisasi UI. Menambah FR-60 s.d. FR-78, NFR-19 s.d. NFR-24, Alur demo 4–7, rules baru dengan 56 kasus uji emulator, dan masa transisi `kelas` → keanggotaan lab. Tahap 0 (fondasi) dikerjakan PM sesuai izin asprak |
+| 4.1 | Tagihan pending dapat dilanjutkan ("Lanjutkan pembayaran"); order Midtrans berlaku 60 menit; order baru setelah kedaluwarsa (kontrak §3/§4). |

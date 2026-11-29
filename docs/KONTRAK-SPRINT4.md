@@ -1,7 +1,7 @@
 # Kontrak Sprint 4: Aslab, Keanggotaan Lab, Denda, dan Pembayaran
 
 Dokumen acuan programmer dan dasar SRS v4. Pemilik: Elang (PM). Perubahan isi kontrak (tipe, rules, API) dari programmer
-lewat PR terpisah yang disetujui PM. Status: **T0 selesai** (26 Nov 2026): PR #1 dan #2 di-merge, seed `--apply` dijalankan, rules di-deploy, backend aktif di https://rawuh-ppk.vercel.app. Rumusan resmi kebutuhan ada di `docs/SRS.md` v4.0.
+lewat PR terpisah yang disetujui PM. Status: **T0 selesai** (26 Nov 2026): PR #1 dan #2 di-merge, seed `--apply` dijalankan, rules di-deploy, backend aktif di https://rawuh-ppk.vercel.app. Rumusan resmi kebutuhan ada di `docs/SRS.md` v4.1.
 
 Berkas kode kontrak: `src/types/index.ts`, `src/types/bulk.ts`, `src/types/api.ts`, `src/constants/denda.ts`,
 `firestore.rules`, `server/lib/contract.ts` (salinan untuk server, **wajib sinkron**).
@@ -60,8 +60,17 @@ Basis URL di aplikasi: `EXPO_PUBLIC_API_BASE_URL` (tanpa slash di akhir; sudah d
 | --- | --- | --- | --- | --- |
 | `GET /api/health` | tidak ada | - | `200 { ok: true }` | 405 |
 | `POST /api/fines/generate` | Asprak yang emailnya ada di `asprakEmails` lab sesi | `{ sessionId }` | `200 { created, skipped }` | 400, 401, 403, 404 (sesi/lab), 409 (sesi belum `closed`) |
-| `POST /api/payments/create` | pemilik tagihan | `{ billId }` | `200 { orderId, snapToken, redirectUrl }` | 400, 401, 403, 404, 409 (status bukan `unpaid`/`failed`), 502 (Midtrans) |
+| `POST /api/payments/create` | pemilik tagihan | `{ billId }` | `200 { orderId, snapToken, redirectUrl }` (order baru, atau order terakhir bila tagihan `pending`, lihat di bawah) | 400, 401, 403, 404, 409 (tagihan sudah `success`, atau `lastOrderId` berubah saat diproses), 502 (Midtrans) |
 | `POST /api/payments/notification` | `signature_key` Midtrans | JSON notifikasi Midtrans | `200 { ok: true }` | 400 (bentuk), 403 (signature salah) |
+
+### Aturan payments/create
+
+- Status `unpaid`/`failed` → order baru (perilaku lama).
+- Status `pending` → server membaca `payments/{lastOrderId}`. Bila dokumen ada, punya `redirectUrl`, dan umurnya dari `createdAt` < `PAYMENT_EXPIRY_MINUTES` (60), balas `200` dengan `orderId = lastOrderId`, `redirectUrl` lama, dan `snapToken` = segmen path terakhir `redirectUrl`. Midtrans tidak dipanggil dan tidak ada data yang ditulis.
+- Selain itu (umur ≥ 60 menit, dokumen tidak ada, atau tanpa `redirectUrl`) → order baru seperti biasa. Di transaksi Firestore, tagihan harus masih `pending` dengan `lastOrderId` yang sama seperti saat dibaca; bila berubah → `409`.
+- Status `success` → `409`.
+- Masa berlaku order: request Snap memuat `page_expiry: { duration: 60, unit: "minutes" }` dan `expiry: { start_time: <waktu order dibuat, "yyyy-MM-dd HH:mm:ss +0700">, unit: "minutes", duration: 60 }`. Nilai 60 adalah satu konstanta server `PAYMENT_EXPIRY_MINUTES` di `server/api/payments/create.ts` yang dipakai juga oleh pengaman di atas, sehingga order lama pasti sudah tidak bisa dibayar saat order baru dibuat.
+- Alasan: bila Snap ditutup sebelum memilih metode, Midtrans belum membuat transaksi sehingga tidak ada webhook; 60 menit sesuai batas maksimum QRIS ShopeePay. Endpoint cancel Snap tidak dipakai (Server Key tetap tanpa kapabilitas cancel).
 
 Semua error: `{ code, message }` dengan `code` salah satu `ApiErrorCode`
 (`UNAUTHENTICATED` 401, `FORBIDDEN` 403, `INVALID_INPUT` 400, `NOT_FOUND` 404, `METHOD_NOT_ALLOWED` 405, `CONFLICT` 409, `UPSTREAM_ERROR` 502,
@@ -95,11 +104,15 @@ Status tagihan (`BillStatus`) dan transisi (server saja):
 | `pending` | `success` | webhook `success` (`paidAt` diisi) |
 | `pending` | `failed` | webhook `failed` untuk order = `lastOrderId` |
 | `failed` | `pending` | percobaan bayar baru |
+| `pending` | `pending` | `payments/create` setelah order terakhir ≥ 60 menit (orderId baru, `lastOrderId` diganti) |
+
+Catatan (bukan transisi): `payments/create` pada tagihan `pending` dengan order terakhir < 60 menit tidak mengubah tagihan; server mengembalikan order terakhir.
 
 
-- Dibuat `unpaid` oleh `fines/generate`. `create` memindahkan `unpaid`/`failed` -> `pending` dan mengisi `lastOrderId`.
-- `success` bersifat terminal. Notifikasi `failed`/`pending` untuk order lama (bukan `lastOrderId`) tidak mengubah tagihan.
+- Dibuat `unpaid` oleh `fines/generate`. `create` memindahkan `unpaid`/`failed` -> `pending` dan mengisi `lastOrderId`. Pada `pending`, `create` mengembalikan order terakhir bila umurnya < 60 menit; bila ≥ 60 menit, `create` membuat order baru dan mengganti `lastOrderId`.
+- `success` bersifat terminal. Notifikasi `success` dari order mana pun (termasuk order lama) menandai tagihan `success`; notifikasi `failed`/`pending` untuk order lama (bukan `lastOrderId`) diabaikan dan tidak mengubah tagihan.
 - Notifikasi duplikat idempoten: tidak mengubah data dan tidak mengirim push dua kali.
+- Order yang sudah memilih metode lalu kedaluwarsa menghasilkan webhook `expire` → `failed` → tombol "Bayar ulang".
 
 ## 5. Notifikasi N7–N9
 
@@ -164,7 +177,7 @@ Kode FR (ringkas; rumusan resmi masuk SRS v4):
 | FR-77 | Dhimas | Notifikasi N7–N9 dan navigasi ke detail tagihan |
 | FR-78 | Dhimas | Riwayat pembayaran persisten |
 
-Perubahan FR lama karena keanggotaan lab (FR-07/32/33/35/47/51, pendaftaran tanpa kelas) dikerjakan Dhimas; finalisasi UI dicatat sebagai NFR-19. Rincian di SRS v4.0 §4.1 dan §7.
+Perubahan FR lama karena keanggotaan lab (FR-07/32/33/35/47/51, pendaftaran tanpa kelas) dikerjakan Dhimas; finalisasi UI dicatat sebagai NFR-19. Rincian di SRS v4.1 §4.1 dan §7.
 
 ## 8. Daftar TRANSISI-SPRINT4 (bereskan sebelum gladi)
 
