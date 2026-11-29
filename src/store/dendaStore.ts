@@ -6,10 +6,11 @@ import {
   fetchMataKuliahMap,
   generateFines as svcGenerateFines,
   listenBillsForPraktikan,
+  listenPaymentsForPraktikan,
 } from '@/services/denda';
 import { createPayment as svcCreatePayment } from '@/services/payments';
 import type { SyncStatus } from '@/store/sync';
-import type { Bill, MataKuliah, Result, User } from '@/types';
+import type { Bill, MataKuliah, Payment, Result, User } from '@/types';
 import type { CreatePaymentResponse, GenerateFinesResponse } from '@/types/api';
 
 export type FineGenStatus = 'idle' | 'loading' | 'success' | 'failed';
@@ -21,27 +22,34 @@ export type DendaStoreState = {
   payingByBill: Record<string, boolean>;
   bills: Bill[];
   billsSync: SyncStatus;
+  payments: Payment[];
+  paymentsSync: SyncStatus;
   mataKuliahById: Record<string, MataKuliah>;
   generateFines: (sessionId: string) => Promise<Result<GenerateFinesResponse>>;
   createPayment: (billId: string) => Promise<Result<CreatePaymentResponse>>;
   startBillsSync: (user: User) => void;
   stopBillsSync: () => void;
   retryBillsSync: () => void;
+  startPaymentsSync: (user: User) => void;
+  stopPaymentsSync: () => void;
+  retryPaymentsSync: () => void;
   resetDendaState: () => void;
 };
 
 let activeBillsUnsub: (() => void) | null = null;
 let activeBillsUser: User | null = null;
+let activePaymentsUnsub: (() => void) | null = null;
+let activePaymentsUser: User | null = null;
 
-function detachBillsListener(): void {
-  if (activeBillsUnsub) {
+function detachListener(unsub: (() => void) | null): null {
+  if (unsub) {
     try {
-      activeBillsUnsub();
+      unsub();
     } catch {
       // Abaikan error cleanup listener.
     }
-    activeBillsUnsub = null;
   }
+  return null;
 }
 
 export const useDendaStore = create<DendaStoreState>()((set, get) => ({
@@ -51,6 +59,8 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
   payingByBill: {},
   bills: [],
   billsSync: 'idle',
+  payments: [],
+  paymentsSync: 'idle',
   mataKuliahById: {},
 
   generateFines: async (sessionId) => {
@@ -109,7 +119,7 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
     if (user.role !== 'praktikan') return;
     if (activeBillsUser?.id === user.id && activeBillsUnsub) return;
 
-    detachBillsListener();
+    activeBillsUnsub = detachListener(activeBillsUnsub);
     activeBillsUser = user;
     set({ billsSync: 'loading' });
 
@@ -133,7 +143,7 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
   },
 
   stopBillsSync: () => {
-    detachBillsListener();
+    activeBillsUnsub = detachListener(activeBillsUnsub);
     activeBillsUser = null;
     set({ bills: [], billsSync: 'idle' });
   },
@@ -141,7 +151,7 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
   retryBillsSync: () => {
     const user = activeBillsUser;
     if (!user) return;
-    detachBillsListener();
+    activeBillsUnsub = detachListener(activeBillsUnsub);
     set({ billsSync: 'loading' });
     activeBillsUnsub = listenBillsForPraktikan(
       user,
@@ -154,9 +164,52 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
     );
   },
 
+  startPaymentsSync: (user) => {
+    if (user.role !== 'praktikan') return;
+    if (activePaymentsUser?.id === user.id && activePaymentsUnsub) return;
+
+    activePaymentsUnsub = detachListener(activePaymentsUnsub);
+    activePaymentsUser = user;
+    set({ paymentsSync: 'loading' });
+
+    activePaymentsUnsub = listenPaymentsForPraktikan(
+      user,
+      (payments) => {
+        set({ payments, paymentsSync: 'ready' });
+      },
+      () => {
+        set({ paymentsSync: 'error' });
+      },
+    );
+  },
+
+  stopPaymentsSync: () => {
+    activePaymentsUnsub = detachListener(activePaymentsUnsub);
+    activePaymentsUser = null;
+    set({ payments: [], paymentsSync: 'idle' });
+  },
+
+  retryPaymentsSync: () => {
+    const user = activePaymentsUser;
+    if (!user) return;
+    activePaymentsUnsub = detachListener(activePaymentsUnsub);
+    set({ paymentsSync: 'loading' });
+    activePaymentsUnsub = listenPaymentsForPraktikan(
+      user,
+      (payments) => {
+        set({ payments, paymentsSync: 'ready' });
+      },
+      () => {
+        set({ paymentsSync: 'error' });
+      },
+    );
+  },
+
   resetDendaState: () => {
-    detachBillsListener();
+    activeBillsUnsub = detachListener(activeBillsUnsub);
+    activePaymentsUnsub = detachListener(activePaymentsUnsub);
     activeBillsUser = null;
+    activePaymentsUser = null;
     set({
       fineStatusBySession: {},
       fineResultBySession: {},
@@ -164,6 +217,8 @@ export const useDendaStore = create<DendaStoreState>()((set, get) => ({
       payingByBill: {},
       bills: [],
       billsSync: 'idle',
+      payments: [],
+      paymentsSync: 'idle',
       mataKuliahById: {},
     });
   },
@@ -174,6 +229,9 @@ connectionService.subscribe((isConnected) => {
     const state = useDendaStore.getState();
     if (state.billsSync === 'error' && activeBillsUser) {
       state.retryBillsSync();
+    }
+    if (state.paymentsSync === 'error' && activePaymentsUser) {
+      state.retryPaymentsSync();
     }
   }
 });
@@ -232,4 +290,12 @@ export function useUnpaidBillsCount(): number {
 
 export function useIsPayingBill(billId: string): boolean {
   return useDendaStore((state) => Boolean(state.payingByBill[billId]));
+}
+
+export function usePayments(): Payment[] {
+  return useDendaStore((state) => state.payments);
+}
+
+export function usePaymentsSyncState(): SyncStatus {
+  return useDendaStore((state) => state.paymentsSync);
 }
