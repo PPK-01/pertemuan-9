@@ -5,7 +5,7 @@
  * Dashboard lengkap (FR-69, FR-70) dikerjakan di Tahap 3.
  */
 import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import type { Href } from 'expo-router';
 
@@ -17,6 +17,7 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { Screen } from '@/components/ui/Screen';
 import { SyncErrorState } from '@/components/ui/SyncErrorState';
 import { PRESSED_OPACITY } from '@/components/ui/pressable';
+import AslabDashboard from '@/features/aslab/dashboard/AslabDashboard';
 import { useAppStore, useCurrentUser, useIsOnline } from '@/store/appStore';
 import { useAslabStore, useAslabLabs, useAslabMataKuliah, useAslabMataKuliahSync } from '@/store/aslabStore';
 import { colors } from '@/theme/colors';
@@ -58,10 +59,6 @@ function MataKuliahCard({
       </View>
     </Card>
   );
-}
-
-function ListSeparator() {
-  return <View style={styles.separator} />;
 }
 
 export default function AslabIndexScreen() {
@@ -117,12 +114,14 @@ export default function AslabIndexScreen() {
   return (
     <View style={styles.container}>
       <AppBar subtitle="Aslab" />
-      <Screen scroll={false} edges={['left', 'right', 'bottom']}>
+      <Screen edges={['left', 'right', 'bottom']}>
         {/* Header info user */}
         <View style={styles.header}>
           <Text style={styles.greetTitle}>Halo, {currentUser?.name ?? 'Aslab'}</Text>
           <Text style={styles.greetSub}>{currentUser?.email}</Text>
         </View>
+
+        <AslabDashboard />
 
         {mataKuliah.length === 0 ? (
           <EmptyState
@@ -130,13 +129,12 @@ export default function AslabIndexScreen() {
             message="Akun Aslab ini belum dikaitkan dengan mata kuliah. Hubungi PM untuk melakukan seed data."
           />
         ) : (
-          <>
+          <View style={styles.mkSection}>
             <Text style={styles.sectionTitle}>Mata Kuliah</Text>
-            <FlatList
-              data={mataKuliah}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
+            <View style={styles.mkList}>
+              {mataKuliah.map((item) => (
                 <MataKuliahCard
+                  key={item.id}
                   mk={item}
                   labCount={labCountByMk[item.id] ?? 0}
                   onKelola={() =>
@@ -146,12 +144,9 @@ export default function AslabIndexScreen() {
                     } as unknown as Href)
                   }
                 />
-              )}
-              ItemSeparatorComponent={ListSeparator}
-              contentContainerStyle={styles.listContent}
-              scrollEnabled={false}
-            />
-          </>
+              ))}
+            </View>
+          </View>
         )}
 
         <View style={styles.footer}>
@@ -194,7 +189,10 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: spacing.sm,
   },
-  listContent: {
+  mkSection: {
+    marginTop: spacing.lg,
+  },
+  mkList: {
     gap: spacing.sm,
   },
   mkCardContent: {
@@ -232,9 +230,6 @@ const styles = StyleSheet.create({
   kelolaLabel: {
     ...typography.label,
     color: colors.onPrimary,
-  },
-  separator: {
-    height: spacing.sm,
   },
   footer: {
     marginTop: spacing.xl,

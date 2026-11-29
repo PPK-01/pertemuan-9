@@ -26,7 +26,7 @@ import { devWarn } from './devLog';
 import { mapFirebaseError } from './errors';
 import { normalizeEmail, DEFAULT_GRACE_MINUTES, MIN_GRACE_MINUTES, MAX_GRACE_MINUTES } from '@/constants/denda';
 import { BULK_MAX_MEMBERS_PER_LAB } from '@/features/bulk/utils/columns';
-import type { CreateLabInput, Lab, MataKuliah, Result, UpdateLabInput } from '@/types';
+import type { Bill, CreateLabInput, Lab, MataKuliah, Result, Session, UpdateLabInput } from '@/types';
 import type { BulkLabValues, BulkRow } from '@/types/bulk';
 import { createId } from '@/utils/id';
 
@@ -214,6 +214,150 @@ export function listenAslabLabs(
   }
 
   return () => unsubscribes.forEach((u) => u());
+}
+
+// ── Aktivitas lab: sesi & tagihan (dashboard FR-69, FR-70) ─────────────────────
+
+function toIsoString(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value;
+  if (value && typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  return fallback;
+}
+
+function toSession(id: string, data: DocumentData): Session {
+  return {
+    id,
+    praktikum: typeof data.praktikum === 'string' ? data.praktikum : '',
+    kelas: typeof data.kelas === 'string' ? data.kelas : '',
+    topik: typeof data.topik === 'string' ? data.topik : '',
+    ruang: typeof data.ruang === 'string' ? data.ruang : '',
+    ...(typeof data.labId === 'string' ? { labId: data.labId } : {}),
+    startAt: toIsoString(data.startAt),
+    endAt: toIsoString(data.endAt),
+    status: data.status === 'open' || data.status === 'closed' ? data.status : 'scheduled',
+    createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
+    ...(data.openedAt ? { openedAt: toIsoString(data.openedAt) } : {}),
+    ...(data.closedAt ? { closedAt: toIsoString(data.closedAt) } : {}),
+  };
+}
+
+const BILL_STATUSES: readonly Bill['status'][] = ['unpaid', 'pending', 'success', 'failed'];
+
+function toBill(id: string, data: DocumentData): Bill {
+  const status =
+    typeof data.status === 'string' && BILL_STATUSES.includes(data.status as Bill['status'])
+      ? (data.status as Bill['status'])
+      : 'unpaid';
+  const paidAt = toIsoString(data.paidAt);
+  return {
+    id,
+    userId: typeof data.userId === 'string' ? data.userId : '',
+    userEmail: typeof data.userEmail === 'string' ? data.userEmail : '',
+    sessionId: typeof data.sessionId === 'string' ? data.sessionId : '',
+    labId: typeof data.labId === 'string' ? data.labId : '',
+    mataKuliahId: typeof data.mataKuliahId === 'string' ? data.mataKuliahId : '',
+    attendanceId: typeof data.attendanceId === 'string' ? data.attendanceId : '',
+    amount: typeof data.amount === 'number' ? data.amount : 0,
+    lateMinutes: typeof data.lateMinutes === 'number' ? data.lateMinutes : 0,
+    status,
+    createdAt: toIsoString(data.createdAt, new Date().toISOString()),
+    updatedAt: toIsoString(data.updatedAt, new Date().toISOString()),
+    ...(paidAt ? { paidAt } : {}),
+    ...(typeof data.lastOrderId === 'string' && data.lastOrderId
+      ? { lastOrderId: data.lastOrderId }
+      : {}),
+  };
+}
+
+/**
+ * Satu listener per labId (kontrak §2). Hasil seluruh lab digabung dan diurutkan sebelum
+ * diteruskan ke pemanggil.
+ */
+function listenByLab<T>(
+  collectionName: 'sessions' | 'bills',
+  labIds: string[],
+  mapDoc: (id: string, data: DocumentData) => T,
+  compare: (a: T, b: T) => number,
+  onData: (list: T[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  if (!isFirebaseReady || !db) {
+    onData([]);
+    return () => { /* noop */ };
+  }
+
+  const uniqueLabIds = Array.from(new Set(labIds));
+  if (uniqueLabIds.length === 0) {
+    onData([]);
+    return () => { /* noop */ };
+  }
+
+  const byLab = new Map<string, T[]>();
+  const unsubscribes: Unsubscribe[] = [];
+
+  function emit() {
+    const all: T[] = [];
+    for (const labId of uniqueLabIds) {
+      all.push(...(byLab.get(labId) ?? []));
+    }
+    all.sort(compare);
+    onData(all);
+  }
+
+  for (const labId of uniqueLabIds) {
+    const q = query(collection(db, collectionName), where('labId', '==', labId));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        byLab.set(
+          labId,
+          snap.docs.map((d) => mapDoc(d.id, d.data())),
+        );
+        emit();
+      },
+      (err) => {
+        devWarn(`${collectionName}/aslab`, err);
+        onError?.(err);
+      },
+    );
+    unsubscribes.push(unsub);
+  }
+
+  return () => unsubscribes.forEach((u) => u());
+}
+
+/** Sesi semua lab milik Aslab, diurutkan dari startAt paling awal. */
+export function listenAslabSessions(
+  labIds: string[],
+  onData: (sessions: Session[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  return listenByLab(
+    'sessions',
+    labIds,
+    toSession,
+    (a, b) => a.startAt.localeCompare(b.startAt),
+    onData,
+    onError,
+  );
+}
+
+/** Tagihan denda semua lab milik Aslab, diurutkan dari createdAt terbaru. */
+export function listenAslabBills(
+  labIds: string[],
+  onData: (bills: Bill[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  return listenByLab(
+    'bills',
+    labIds,
+    toBill,
+    (a, b) => b.createdAt.localeCompare(a.createdAt),
+    onData,
+    onError,
+  );
 }
 
 // ── Validasi input lab (Aslab) ────────────────────────────────────────────────
