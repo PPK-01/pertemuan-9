@@ -58,7 +58,8 @@ export default function JadwalScreen() {
   const billsSync = useBillsSyncState();
   const unpaidBillsCount = useUnpaidBillsCount();
   const syncError = sessionsSync === 'error';
-  const loadingInitial = sessionsSync === 'loading' && sessions.length === 0;
+  const loadingInitial =
+    (sessionsSync === 'idle' || sessionsSync === 'loading') && sessions.length === 0;
 
   const attendedSessionIds = useMemo(
     () => new Set(attendances.map((a) => a.sessionId)),
@@ -251,10 +252,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   sectionTitle: {
-    ...typography.label,
+    ...typography.heading,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '700',
     marginTop: spacing.sm,
   },
   separator: {

@@ -399,6 +399,15 @@ export function extractNotifPayload(rawData: unknown): NotifPayload | null {
   if (type === 'izin_decided' && typeof payload.izinId === 'string') {
     return { type: 'izin_decided', izinId: payload.izinId };
   }
+  if (
+    (type === 'bill_created' ||
+      type === 'payment_success' ||
+      type === 'payment_failed') &&
+    typeof payload.billId === 'string' &&
+    payload.billId.length > 0
+  ) {
+    return { type, billId: payload.billId };
+  }
 
   return null;
 }
@@ -424,6 +433,10 @@ export function getNotifTargetRoute(
       return role === 'asisten'
         ? `/asisten/izin/${payload.izinId}`
         : `/praktikan/izin/${payload.izinId}`;
+    case 'bill_created':
+    case 'payment_success':
+    case 'payment_failed':
+      return `/praktikan/tagihan/${payload.billId}`;
     default:
       return '/';
   }
@@ -445,21 +458,19 @@ export function addNotificationListeners(
     : null;
 
   // Cek jika aplikasi dibuka dari cold-start melalui interaksi notifikasi (dedupe jika sudah diproses)
-  if (onResponse) {
-    Notifications.getLastNotificationResponseAsync()
-      .then((lastResponse) => {
-        if (lastResponse) {
-          const id = lastResponse.notification.request.identifier;
-          if (id && id === lastHandledColdStartIdentifier) {
-            return;
-          }
+  if (onResponse && Platform.OS !== 'web') {
+    try {
+      const lastResponse = Notifications.getLastNotificationResponse();
+      if (lastResponse) {
+        const id = lastResponse.notification.request.identifier;
+        if (!id || id !== lastHandledColdStartIdentifier) {
           lastHandledColdStartIdentifier = id;
           onResponse(lastResponse);
         }
-      })
-      .catch((err) => {
-        devWarn('notif-getLastNotificationResponseAsync', err);
-      });
+      }
+    } catch (err) {
+      devWarn('notif-getLastNotificationResponse', err);
+    }
   }
 
   return () => {

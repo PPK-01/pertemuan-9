@@ -6,6 +6,7 @@
  * Kepemilikan file: Ibrahim. Jangan edit dari PR Dhimas/Elang.
  */
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -24,6 +25,7 @@ import { db, isFirebaseReady } from './firebase';
 import { devWarn } from './devLog';
 import { mapFirebaseError } from './errors';
 import { normalizeEmail, DEFAULT_GRACE_MINUTES, MIN_GRACE_MINUTES, MAX_GRACE_MINUTES } from '@/constants/denda';
+import { BULK_MAX_MEMBERS_PER_LAB } from '@/features/bulk/utils/columns';
 import type { Bill, CreateLabInput, Lab, MataKuliah, Result, Session, UpdateLabInput } from '@/types';
 import type { BulkLabValues, BulkRow } from '@/types/bulk';
 import { createId } from '@/utils/id';
@@ -655,6 +657,102 @@ export async function submitBulkMemberInsert(
       updatedBy: userId,
       updatedAt: serverTimestamp(),
     });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    return { ok: false, code: mapped.code, message: mapped.message };
+  }
+}
+
+/** Menghapus satu anggota (praktikan atau Asprak) dari daftar email lab. */
+export async function removeLabMember(
+  labId: string,
+  kind: 'praktikan' | 'asprak',
+  email: string,
+  userId: string,
+): Promise<Result> {
+  if (!isFirebaseReady || !db) {
+    return { ok: false, code: 'NO_CONNECTION', message: 'Firebase belum siap.' };
+  }
+
+  try {
+    await updateDoc(doc(db, 'labs', labId), {
+      [kind === 'praktikan' ? 'praktikanEmails' : 'asprakEmails']: arrayRemove(normalizeEmail(email)),
+      updatedBy: userId,
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    const mapped = mapFirebaseError(error);
+    return { ok: false, code: mapped.code, message: mapped.message };
+  }
+}
+
+/**
+ * Memindahkan satu anggota ke lab lain pada mata kuliah yang sama (FR-68).
+ * Satu writeBatch: arrayRemove dari lab asal dan arrayUnion ke lab tujuan.
+ * Jadwal sesi tidak ikut dipindah.
+ */
+export async function moveLabMember(
+  fromLab: Lab,
+  toLab: Lab,
+  kind: 'praktikan' | 'asprak',
+  email: string,
+  userId: string,
+): Promise<Result> {
+  const normalized = normalizeEmail(email);
+
+  if (fromLab.id === toLab.id) {
+    return { ok: false, code: 'INVALID_INPUT', message: 'Pilih lab tujuan yang berbeda.' };
+  }
+  if (fromLab.mataKuliahId !== toLab.mataKuliahId) {
+    return {
+      ok: false,
+      code: 'INVALID_INPUT',
+      message: 'Lab tujuan harus berada di mata kuliah yang sama.',
+    };
+  }
+
+  const field = kind === 'praktikan' ? 'praktikanEmails' : 'asprakEmails';
+  const fromEmails = fromLab[field] ?? [];
+  const toEmails = toLab[field] ?? [];
+
+  if (!fromEmails.some((item) => normalizeEmail(item) === normalized)) {
+    return { ok: false, code: 'NOT_FOUND', message: 'Anggota tidak ditemukan di lab asal.' };
+  }
+  if (toEmails.some((item) => normalizeEmail(item) === normalized)) {
+    return {
+      ok: false,
+      code: 'DUPLICATE',
+      message: `Email ini sudah terdaftar di lab ${toLab.nama}.`,
+    };
+  }
+  if (toEmails.length >= BULK_MAX_MEMBERS_PER_LAB) {
+    return {
+      ok: false,
+      code: 'IN_USE',
+      message: `Lab tujuan sudah penuh (maksimal ${BULK_MAX_MEMBERS_PER_LAB} anggota).`,
+    };
+  }
+
+  if (!isFirebaseReady || !db) {
+    return { ok: false, code: 'NO_CONNECTION', message: 'Firebase belum siap.' };
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+    batch.update(doc(db, 'labs', fromLab.id), {
+      [field]: arrayRemove(normalized),
+      updatedBy: userId,
+      updatedAt: now,
+    });
+    batch.update(doc(db, 'labs', toLab.id), {
+      [field]: arrayUnion(normalized),
+      updatedBy: userId,
+      updatedAt: now,
+    });
+    await batch.commit();
     return { ok: true, data: undefined };
   } catch (error) {
     const mapped = mapFirebaseError(error);

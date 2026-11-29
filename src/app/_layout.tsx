@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DefaultTheme, Stack, router, useSegments, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
@@ -37,8 +37,19 @@ export default function RootLayout() {
   const segments = useSegments();
   const initAuth = useAppStore((state) => state.initAuth);
 
-  // Ref untuk menyimpan notifikasi yang diketuk sebelum login (FR-52)
+  // Simpan payload notifikasi yang diketuk sebelum auth/stack siap (FR-52, FR-77)
   const pendingNotifPayloadRef = useRef<NotifPayload | null>(null);
+  const [pendingNotifTick, setPendingNotifTick] = useState(0);
+  const rootSegment = (segments[0] as string | undefined) ?? '';
+  const routeReadyRef = useRef({
+    authStatus,
+    currentUser,
+    rootSegment,
+  });
+
+  useEffect(() => {
+    routeReadyRef.current = { authStatus, currentUser, rootSegment };
+  }, [authStatus, currentUser, rootSegment]);
 
   // 1. Inisialisasi Auth Observer (SRS §10 Aturan 6: tanpa impor services/)
   useEffect(() => {
@@ -48,13 +59,19 @@ export default function RootLayout() {
     };
   }, [initAuth]);
 
-  // 2. Listener Notifikasi (N1 -> /praktikan/presensi, N2/N4 -> detail sesi, N3 -> detail izin)
+  // 2. Listener Notifikasi (N1-N4, N7-N9)
   useNotificationHandler(
     useCallback((targetRoute: string, payload: NotifPayload) => {
-      const user = useAppStore.getState().currentUser;
-      if (!user) {
-        // Belum login: simpan payload agar layar terkait dibuka setelah login (FR-52)
+      const state = routeReadyRef.current;
+      const inAppGroup =
+        state.rootSegment === 'praktikan' ||
+        state.rootSegment === 'asisten' ||
+        state.rootSegment === 'aslab';
+
+      if (state.authStatus === 'loading' || !state.currentUser || !inAppGroup) {
+        // Belum login atau Stack masih di IndexGate/Auth: tunda sampai Stack peran aktif (cold start aman)
         pendingNotifPayloadRef.current = payload;
+        setPendingNotifTick((n) => n + 1);
       } else {
         router.push(targetRoute as Href);
       }
@@ -65,7 +82,6 @@ export default function RootLayout() {
   useEffect(() => {
     if (authStatus === 'loading') return;
 
-    const rootSegment = (segments[0] as string | undefined) ?? '';
     const inAuthGroup = rootSegment === '(auth)';
     const inAsistenGroup = rootSegment === 'asisten';
     const inPraktikanGroup = rootSegment === 'praktikan';
@@ -76,42 +92,50 @@ export default function RootLayout() {
       if (!inAuthGroup) {
         router.replace('/(auth)/login');
       }
-    } else {
-      // Sudah login tapi masih di layar auth
-      if (inAuthGroup) {
-        if (pendingNotifPayloadRef.current) {
-          const payload = pendingNotifPayloadRef.current;
-          pendingNotifPayloadRef.current = null;
-          const target = getNotifTargetRoute(payload, currentUser.role);
-          router.replace(target as Href);
-          return;
-        }
+      return;
+    }
 
-        router.replace(getHomeRouteForRole(currentUser.role));
-        return;
-      }
+    const allowedSegment =
+      currentUser.role === 'asisten'
+        ? 'asisten'
+        : currentUser.role === 'aslab'
+          ? 'aslab'
+          : 'praktikan';
 
-      // Notifikasi tertunda saat user sudah di rute dalam aplikasi
+    // Sudah login tapi masih di layar auth
+    if (inAuthGroup) {
       if (pendingNotifPayloadRef.current) {
         const payload = pendingNotifPayloadRef.current;
         pendingNotifPayloadRef.current = null;
         const target = getNotifTargetRoute(payload, currentUser.role);
-        router.push(target as Href);
+        router.replace(
+          target.startsWith(`/${allowedSegment}`)
+            ? (target as Href)
+            : getHomeRouteForRole(currentUser.role),
+        );
         return;
       }
 
-      // Lindungi rute lintas peran (FR-17, FR-60)
-      const allowedSegment =
-        currentUser.role === 'asisten'
-          ? 'asisten'
-          : currentUser.role === 'aslab'
-            ? 'aslab'
-            : 'praktikan';
-      if ((inAsistenGroup || inPraktikanGroup || inAslabGroup) && rootSegment !== allowedSegment) {
-        router.replace(getHomeRouteForRole(currentUser.role));
+      router.replace(getHomeRouteForRole(currentUser.role));
+      return;
+    }
+
+    // Lindungi rute lintas peran (FR-17, FR-60)
+    if ((inAsistenGroup || inPraktikanGroup || inAslabGroup) && rootSegment !== allowedSegment) {
+      router.replace(getHomeRouteForRole(currentUser.role));
+      return;
+    }
+
+    // Tunggu sampai berada di grup peran yang benar (melewati IndexGate '') sebelum push notifikasi tertunda
+    if (pendingNotifPayloadRef.current && rootSegment === allowedSegment) {
+      const payload = pendingNotifPayloadRef.current;
+      pendingNotifPayloadRef.current = null;
+      const target = getNotifTargetRoute(payload, currentUser.role);
+      if (target.startsWith(`/${allowedSegment}`)) {
+        router.push(target as Href);
       }
     }
-  }, [currentUser, authStatus, segments]);
+  }, [currentUser, authStatus, rootSegment, pendingNotifTick]);
 
   if (authStatus === 'loading') {
     return (

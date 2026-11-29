@@ -5,6 +5,9 @@ import { AppBar } from '@/components/ui/AppBar';
 import { PresensiScreen } from '@/features/presensi/PresensiScreen';
 import { colors } from '@/theme/colors';
 
+const goBack = () =>
+  router.canGoBack() ? router.back() : router.replace('/praktikan/jadwal');
+
 export default function PresensiRoute() {
   return (
     <View style={styles.container}>
@@ -12,7 +15,7 @@ export default function PresensiRoute() {
         title="Presensi"
         subtitle="Presensi Hari Ini"
         canGoBack
-        onGoBack={() => router.back()}
+        onGoBack={goBack}
       />
       <PresensiScreen />
     </View>

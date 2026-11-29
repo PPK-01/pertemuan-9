@@ -9,7 +9,10 @@ import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
 import { Screen } from '@/components/ui/Screen';
+import { SyncErrorState } from '@/components/ui/SyncErrorState';
+import { useSyncRetry } from '@/features/asisten/useSyncRetry';
 import { ATTEND_FAIL_MESSAGE } from '@/features/praktikan/attendMessages';
 import { isPraktikanOfLab } from '@/services/labs';
 import {
@@ -25,6 +28,11 @@ import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { formatDateTime, formatTime } from '@/utils/time';
 
+const SESSION_SYNC_KEYS = ['sessions'] as const;
+
+const goBack = () =>
+  router.canGoBack() ? router.back() : router.replace('/praktikan/jadwal');
+
 export default function DetailSesiScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const sessionId = Array.isArray(params.id) ? params.id[0] ?? '' : params.id ?? '';
@@ -39,6 +47,8 @@ export default function DetailSesiScreen() {
   const izinList = useIzinByUser(currentUser?.id ?? '');
   const existingIzin = izinList.find((item) => item.sessionId === sessionId);
 
+  const sessionsSync = useSyncState('sessions');
+  const sessionsRetry = useSyncRetry(SESSION_SYNC_KEYS);
   const labsLoading = isLabsLoading(useSyncState('labs'));
   // FR-03: nama lab -> ruang (sesi lama) -> "Lab belum diatur"; '' bila lab belum tersinkron.
   const labName = pickLabName(session?.labId, lab?.nama, labsLoading);
@@ -46,7 +56,7 @@ export default function DetailSesiScreen() {
   if (!currentUser) {
     return (
       <View style={styles.container}>
-        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={() => router.back()} />
+        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={goBack} />
         <Screen edges={['left', 'right', 'bottom']}>
           <EmptyState
             title="Identitas tidak ditemukan"
@@ -59,15 +69,26 @@ export default function DetailSesiScreen() {
   }
 
   if (!session) {
+    const loading = sessionsSync === 'idle' || sessionsSync === 'loading';
     return (
       <View style={styles.container}>
-        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={() => router.back()} />
+        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={goBack} />
         <Screen edges={['left', 'right', 'bottom']}>
-          <EmptyState
-            title="Sesi tidak ditemukan"
-            message="Sesi yang kamu cari tidak terdaftar."
-            action={{ label: 'Lihat jadwal', onPress: () => router.back() }}
-          />
+          {loading ? (
+            <LoadingState label="Memuat detail sesi…" />
+          ) : sessionsRetry.visible ? (
+            <SyncErrorState
+              message={sessionsRetry.message}
+              onRetry={sessionsRetry.retry}
+              retrying={sessionsRetry.retrying}
+            />
+          ) : (
+            <EmptyState
+              title="Sesi tidak ditemukan"
+              message="Sesi yang kamu cari tidak terdaftar."
+              action={{ label: 'Lihat jadwal', onPress: goBack }}
+            />
+          )}
         </Screen>
       </View>
     );
@@ -77,7 +98,7 @@ export default function DetailSesiScreen() {
   if (isLabMismatch) {
     return (
       <View style={styles.container}>
-        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={() => router.back()} />
+        <AppBar subtitle="Detail Sesi" canGoBack onGoBack={goBack} />
         <Screen edges={['left', 'right', 'bottom']}>
           <View style={styles.page}>
             <Card>
@@ -92,7 +113,7 @@ export default function DetailSesiScreen() {
 
   return (
     <View style={styles.container}>
-      <AppBar subtitle="Detail Sesi" canGoBack onGoBack={() => router.back()} />
+      <AppBar subtitle="Detail Sesi" canGoBack onGoBack={goBack} />
 
       <Screen edges={['left', 'right', 'bottom']}>
         <View style={styles.page}>
