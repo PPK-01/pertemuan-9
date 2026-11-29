@@ -45,7 +45,7 @@ export type BulkParseResult<K extends BulkKind> =
 
 /**
  * Satu-satunya pintu masuk parsing CSV bulk: membuang BOM, mendeteksi pemisah, memeriksa header
- * (kolom wajib pada template), membatasi 500 baris, lalu menyusun BulkRow berstatus `pending`.
+ * (semua kolom template wajib ada; kolom tambahan boleh), membatasi 500 baris, lalu menyusun BulkRow berstatus `pending`.
  * Nilai tiap kolom template selalu string ter-trim; sel kosong atau baris pendek menjadi ''.
  * Validasi nilai dilakukan terpisah oleh `validateBulkRows`.
  */
@@ -60,7 +60,7 @@ export function parseBulkCsv<K extends BulkKind>(content: string, kind: K): Bulk
 
   const columns = BULK_COLUMNS_BY_KIND[kind];
   const fields = parsed.meta.fields ?? [];
-  const headerOk = columns.filter((column) => column.required).every((column) => fields.includes(column.key));
+  const headerOk = columns.every((column) => fields.includes(column.key));
   if (!headerOk) {
     return { ok: false, code: 'HEADER_MISMATCH', message: BULK_HEADER_MISMATCH_MESSAGE };
   }
