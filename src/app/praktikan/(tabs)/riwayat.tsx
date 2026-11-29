@@ -55,7 +55,11 @@ export default function RiwayatScreen() {
   const unpaidBillsCount = useUnpaidBillsCount();
   const syncError = attendancesSync === 'error' || sessionsSync === 'error';
   const loadingInitial =
-    (attendancesSync === 'loading' || sessionsSync === 'loading') && attendances.length === 0;
+    (attendancesSync === 'idle' ||
+      attendancesSync === 'loading' ||
+      sessionsSync === 'idle' ||
+      sessionsSync === 'loading') &&
+    attendances.length === 0;
 
   const approvedIzinCount = useMemo(
     () => izinList.filter((i) => i.status === 'approved').length,

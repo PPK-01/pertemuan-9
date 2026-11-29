@@ -8,7 +8,10 @@ import { AppBar } from '@/components/ui/AppBar';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
 import { Screen } from '@/components/ui/Screen';
+import { SyncErrorState } from '@/components/ui/SyncErrorState';
+import { useSyncRetry } from '@/features/asisten/useSyncRetry';
 import { IZIN_STATUS_DESCRIPTION } from '@/features/praktikan/izinMessages';
 import { useIzinById, useLabForSession, useSessionById, useSyncState } from '@/store/appStore';
 import { colors } from '@/theme/colors';
@@ -16,26 +19,44 @@ import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { formatDateTime } from '@/utils/time';
 
+const IZIN_SYNC_KEYS = ['izin'] as const;
+
+const goBack = () =>
+  router.canGoBack() ? router.back() : router.replace('/praktikan/izin');
+
 export default function DetailIzinScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const izinId = Array.isArray(params.id) ? params.id[0] ?? '' : params.id ?? '';
 
   const izin = useIzinById(izinId);
+  const izinSync = useSyncState('izin');
+  const izinRetry = useSyncRetry(IZIN_SYNC_KEYS);
   const session = useSessionById(izin?.sessionId ?? '');
   const lab = useLabForSession(session?.id);
   const labsLoading = isLabsLoading(useSyncState('labs'));
   const labName = pickLabName(session?.labId, lab?.nama, labsLoading);
 
   if (!izin) {
+    const loading = izinSync === 'idle' || izinSync === 'loading';
     return (
       <View style={styles.container}>
-        <AppBar subtitle="Detail Izin" canGoBack onGoBack={() => router.back()} />
+        <AppBar subtitle="Detail Izin" canGoBack onGoBack={goBack} />
         <Screen edges={['left', 'right', 'bottom']}>
-          <EmptyState
-            title="Pengajuan tidak ditemukan"
-            message="Data izin yang kamu cari tidak terdaftar."
-            action={{ label: 'Kembali ke Daftar Izin', onPress: () => router.replace('/praktikan/izin') }}
-          />
+          {loading ? (
+            <LoadingState label="Memuat detail izin…" />
+          ) : izinRetry.visible ? (
+            <SyncErrorState
+              message={izinRetry.message}
+              onRetry={izinRetry.retry}
+              retrying={izinRetry.retrying}
+            />
+          ) : (
+            <EmptyState
+              title="Pengajuan tidak ditemukan"
+              message="Data izin yang kamu cari tidak terdaftar."
+              action={{ label: 'Kembali ke Daftar Izin', onPress: goBack }}
+            />
+          )}
         </Screen>
       </View>
     );
@@ -45,7 +66,7 @@ export default function DetailIzinScreen() {
 
   return (
     <View style={styles.container}>
-      <AppBar subtitle="Detail Izin" canGoBack onGoBack={() => router.back()} />
+      <AppBar subtitle="Detail Izin" canGoBack onGoBack={goBack} />
 
       <Screen edges={['left', 'right', 'bottom']}>
         <View style={styles.content}>
