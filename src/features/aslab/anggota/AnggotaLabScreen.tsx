@@ -19,7 +19,7 @@ import {
   validateBulkRows,
 } from '@/features/bulk/utils/columns';
 import type { BulkValidationContext } from '@/features/bulk/utils/columns';
-import { removeLabMember, submitBulkMemberInsert } from '@/services/aslab';
+import { moveLabMember, removeLabMember, submitBulkMemberInsert } from '@/services/aslab';
 import { useCurrentUser, useIsOnline } from '@/store/appStore';
 import {
   useAslabLabs,
@@ -34,6 +34,7 @@ import {
 import { colors } from '@/theme/colors';
 import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+import type { Lab } from '@/types';
 import type { BulkRow } from '@/types/bulk';
 
 type MemberKind = 'praktikan' | 'asprak';
@@ -71,12 +72,14 @@ function toMemberItems(kind: MemberKind, emails: string[] | undefined): MemberIt
 
 function MemberRow({
   item,
+  onMove,
   onRemove,
-  removeDisabled,
+  actionDisabled,
 }: {
   item: MemberItem;
+  onMove: () => void;
   onRemove: () => void;
-  removeDisabled: boolean;
+  actionDisabled: boolean;
 }) {
   return (
     <View style={styles.memberRow}>
@@ -84,15 +87,29 @@ function MemberRow({
         {item.email}
       </Text>
       <Pressable
+        onPress={onMove}
+        disabled={actionDisabled}
+        role="button"
+        accessibilityLabel={`Pindahkan ${item.email} ke lab lain`}
+        accessibilityState={{ disabled: actionDisabled }}
+        style={({ pressed }) => [
+          styles.memberAction,
+          pressed && { opacity: PRESSED_OPACITY },
+          actionDisabled && styles.disabled,
+        ]}
+      >
+        <Text style={styles.moveLabel}>Pindah</Text>
+      </Pressable>
+      <Pressable
         onPress={onRemove}
-        disabled={removeDisabled}
+        disabled={actionDisabled}
         role="button"
         accessibilityLabel={`Hapus ${item.email} dari lab`}
-        accessibilityState={{ disabled: removeDisabled }}
+        accessibilityState={{ disabled: actionDisabled }}
         style={({ pressed }) => [
-          styles.removeButton,
+          styles.memberAction,
           pressed && { opacity: PRESSED_OPACITY },
-          removeDisabled && styles.disabled,
+          actionDisabled && styles.disabled,
         ]}
       >
         <Text style={styles.removeLabel}>Hapus</Text>
@@ -125,6 +142,10 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
   const [memberToRemove, setMemberToRemove] = useState<MemberToRemove | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [memberToMove, setMemberToMove] = useState<MemberItem | null>(null);
+  const [destinationLabId, setDestinationLabId] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadRegisteredEmails();
@@ -135,6 +156,13 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
     () => mataKuliah.find((mk) => mk.id === lab?.mataKuliahId)?.nama ?? '',
     [mataKuliah, lab?.mataKuliahId],
   );
+
+  const moveTargets = useMemo(() => {
+    if (!lab) return [];
+    return labs.filter(
+      (target) => target.id !== lab.id && target.mataKuliahId === lab.mataKuliahId,
+    );
+  }, [labs, lab]);
 
   const contexts = useMemo<Record<MemberKind, BulkValidationContext>>(() => {
     if (!lab) {
@@ -295,6 +323,67 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
     setRemoveError(res.message);
   }
 
+  function moveTargetReason(target: Lab, item: MemberItem): string | null {
+    const targetEmails =
+      item.kind === 'praktikan' ? target.praktikanEmails ?? [] : target.asprakEmails ?? [];
+    if (targetEmails.some((itemEmail) => normalizeEmail(itemEmail) === item.email)) {
+      return 'Email sudah terdaftar di lab ini.';
+    }
+    if (targetEmails.length >= BULK_MAX_MEMBERS_PER_LAB) {
+      return `Lab sudah penuh (maksimal ${BULK_MAX_MEMBERS_PER_LAB} anggota).`;
+    }
+    return null;
+  }
+
+  function openMove(item: MemberItem) {
+    setMoveError(null);
+    setDestinationLabId(null);
+    setMemberToMove(item);
+  }
+
+  function closeMove() {
+    if (moving) return;
+    setMemberToMove(null);
+    setDestinationLabId(null);
+    setMoveError(null);
+  }
+
+  async function confirmMove() {
+    if (!lab || !currentUser || !memberToMove || !destinationLabId || moving) return;
+
+    const target = labs.find((item) => item.id === destinationLabId);
+    if (!target) {
+      setMoveError('Lab tujuan tidak ditemukan.');
+      return;
+    }
+
+    const reason = moveTargetReason(target, memberToMove);
+    if (reason) {
+      setMoveError(reason);
+      return;
+    }
+
+    setMoving(true);
+    setMoveError(null);
+    const res = await moveLabMember(
+      lab,
+      target,
+      memberToMove.kind,
+      memberToMove.email,
+      currentUser.id,
+    );
+    setMoving(false);
+
+    if (res.ok) {
+      showFeedback('success', `${memberToMove.email} dipindahkan ke ${target.nama}.`);
+      setMemberToMove(null);
+      setDestinationLabId(null);
+      return;
+    }
+
+    setMoveError(res.message);
+  }
+
   if (labsSync === 'error') {
     return (
       <Screen>
@@ -349,8 +438,9 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
         renderItem={({ item }) => (
           <MemberRow
             item={item}
+            onMove={() => openMove(item)}
             onRemove={() => openRemove(item)}
-            removeDisabled={!isOnline || removing}
+            actionDisabled={!isOnline || removing || moving}
           />
         )}
         renderSectionHeader={({ section }) => (
@@ -463,6 +553,77 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
           </Text>
         ) : null}
       </BottomSheet>
+
+      <BottomSheet
+        visible={memberToMove !== null}
+        onClose={moving ? () => {} : closeMove}
+        title="Pindah anggota"
+        primaryAction={{
+          label: 'Pindah',
+          onPress: () => void confirmMove(),
+          loading: moving,
+          disabled: !isOnline || !destinationLabId,
+        }}
+        secondaryAction={{ label: 'Batal', onPress: closeMove, disabled: moving }}
+      >
+        <Text style={styles.sheetMessage}>
+          {memberToMove
+            ? `${memberToMove.email} (${KIND_LABEL[memberToMove.kind]})`
+            : 'Pilih anggota yang akan dipindahkan.'}
+        </Text>
+        <Text style={styles.hint}>
+          Pilih lab tujuan di mata kuliah yang sama. Jadwal sesi tidak ikut pindah.
+        </Text>
+        {moveTargets.length === 0 ? (
+          <Text style={styles.hint}>Belum ada lab lain di mata kuliah ini.</Text>
+        ) : (
+          moveTargets.map((target) => {
+            const reason = memberToMove ? moveTargetReason(target, memberToMove) : null;
+            const selected = destinationLabId === target.id;
+            const targetCount = memberToMove
+              ? memberToMove.kind === 'praktikan'
+                ? target.praktikanEmails?.length ?? 0
+                : target.asprakEmails?.length ?? 0
+              : 0;
+            return (
+              <Pressable
+                key={target.id}
+                onPress={() => {
+                  if (reason) return;
+                  setDestinationLabId(target.id);
+                  setMoveError(null);
+                }}
+                disabled={Boolean(reason) || moving}
+                role="radio"
+                aria-checked={selected}
+                aria-disabled={Boolean(reason) || moving}
+                style={({ pressed }) => [
+                  styles.targetRow,
+                  selected && styles.targetRowSelected,
+                  pressed && !reason && { opacity: PRESSED_OPACITY },
+                  reason && styles.disabled,
+                ]}
+              >
+                <View style={styles.targetInfo}>
+                  <Text style={styles.targetNama}>{target.nama}</Text>
+                  <Text style={styles.targetMeta}>
+                    {`${targetCount} anggota${reason ? ` · ${reason}` : ''}`}
+                  </Text>
+                </View>
+                {selected ? <Text style={styles.targetSelectedLabel}>Dipilih</Text> : null}
+              </Pressable>
+            );
+          })
+        )}
+        {!isOnline ? (
+          <Text style={styles.hint}>Pindah anggota tidak tersedia saat offline.</Text>
+        ) : null}
+        {moveError ? (
+          <Text role="alert" style={styles.sheetError}>
+            {moveError}
+          </Text>
+        ) : null}
+      </BottomSheet>
     </Screen>
   );
 }
@@ -492,16 +653,36 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md,
   },
   memberEmail: { ...typography.body, color: colors.text, flex: 1 },
-  removeButton: {
+  memberAction: {
     minHeight: 44,
     minWidth: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
   },
+  moveLabel: { ...typography.label, color: colors.primary },
   removeLabel: { ...typography.label, color: colors.feedback.danger.text },
   disabled: { opacity: 0.5 },
   separator: { height: spacing.xs },
   sheetMessage: { ...typography.body, color: colors.textMuted },
   sheetError: { ...typography.label, color: colors.feedback.danger.text },
+  targetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    padding: spacing.md,
+    minHeight: 44,
+  },
+  targetRowSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.feedback.info.bg,
+  },
+  targetInfo: { flex: 1, gap: spacing.xs },
+  targetNama: { ...typography.body, color: colors.text, fontWeight: '600' },
+  targetMeta: { ...typography.caption, color: colors.textMuted },
+  targetSelectedLabel: { ...typography.label, color: colors.primary },
 });
