@@ -13,7 +13,7 @@
 
 ## Tentang Rawuh
 
-**Rawuh** adalah aplikasi mobile untuk mencatat kehadiran sesi praktikum, dibangun dengan React Native dan Expo SDK 57. Ada dua peran: **asisten lab** yang mengelola sesi, lab, dan izin, dan **praktikan** yang melakukan presensi dengan kode sesi 4 digit di dalam radius lab. Data tersinkron realtime lewat Firebase (Authentication dan Cloud Firestore, paket Spark). Tampilan mengikuti sistem desain "Kartu Mahasiswa" di [DESIGN.md](./DESIGN.md).
+**Rawuh** adalah aplikasi mobile untuk mencatat kehadiran sesi praktikum, dibangun dengan React Native dan Expo SDK 57. Ada tiga peran: **Aslab** (asisten laboratorium) yang mengelola lab, keanggotaan, dan dashboard; **Asprak** (asisten praktikum, nilai peran `asisten` di kode) yang mengelola sesi dan izin di lab tempat ia terdaftar; dan **praktikan** yang melakukan presensi dengan kode sesi 4 digit di dalam radius lab, lalu membayar denda bila terlambat. Data tersinkron realtime lewat Firebase (Authentication dan Cloud Firestore, paket Spark); denda dan pembayaran lewat backend Vercel Functions dan Midtrans Sandbox. Tampilan mengikuti sistem desain "Kartu Mahasiswa" di [DESIGN.md](./DESIGN.md).
 
 Demo dan kriteria penerimaan berjalan di **Android**. Dukungan iOS lewat LiveContainer bersifat **eksperimental**.
 
@@ -38,7 +38,18 @@ Demo dan kriteria penerimaan berjalan di **Android**. Dukungan iOS lewat LiveCon
 - Penanganan izin dan kondisi perangkat: izin lokasi ditolak, GPS mati, lokasi palsu, akurasi buruk, offline.
 - **Eksperimental (pasca-batas):** iOS lewat LiveContainer dengan notifikasi relay Bark.
 
-Daftar kebutuhan, status akhir, dan utang teknis ada di [docs/SRS.md](./docs/SRS.md).
+### Sprint 4: Aslab, Keanggotaan Lab, Denda, dan Pembayaran
+- **Peran Aslab:** akun dibuat lewat seed (tanpa pendaftaran mandiri) dan terikat mata kuliah. Aslab mengelola lab (nama, gedung, lokasi, radius, toleransi keterlambatan `graceMinutes`), menggantikan peran asisten pada pengelolaan lab.
+- **Keanggotaan lab:** lab menjadi rombongan praktikum per mata kuliah. Praktikan dan Asprak terdaftar lewat email; praktikan mengikuti sesi di lab tempat ia terdaftar (menggantikan `kelas`). Anggota dapat ditambah satu per satu, dipindah antar lab, atau dimasukkan sekaligus dari **CSV** (lab, praktikan, Asprak) dengan template yang dapat diunduh dan layar review sebelum disimpan.
+- **Dashboard Aslab:** jumlah lab dan praktikan, status kegiatan tiap lab, jadwal berlangsung dan akan datang, riwayat kegiatan, dan riwayat keuangan denda dengan filter hari, minggu, dan bulan.
+- **Denda keterlambatan:** saat Asprak menutup sesi, backend menandai presensi yang melewati `startAt + graceMinutes` dan membuat satu tagihan Rp5.000 per keterlambatan (idempoten). Izin yang disetujui tidak didenda.
+- **Pembayaran Midtrans Sandbox:** praktikan membayar tagihan lewat halaman Snap; status ditentukan dari webhook yang diverifikasi signature, bukan dari browser. Tagihan `pending` dapat dilanjutkan selama order berlaku (60 menit).
+- **Notifikasi dan riwayat:** push tagihan baru, pembayaran berhasil, dan pembayaran gagal dari server; riwayat tagihan dan pembayaran tersimpan di Firestore.
+- **Finalisasi antarmuka** untuk ketiga peran mengikuti [DESIGN.md](./DESIGN.md).
+
+Rincian teknis (model data, API, status, kepemilikan file) ada di [docs/KONTRAK-SPRINT4.md](./docs/KONTRAK-SPRINT4.md); backend di [server/README.md](./server/README.md).
+
+Daftar kebutuhan, status akhir, dan utang teknis ada di [docs/SRS.md](./docs/SRS.md) (v4.1).
 
 ---
 
@@ -48,7 +59,7 @@ Aplikasi memakai modul native, jadi **tidak dapat dijalankan di Expo Go**; gunak
 
 ```bash
 npm ci
-cp .env.example .env     # isi variabel EXPO_PUBLIC_FIREBASE_* (nilai dari pemegang akun Firebase)
+cp .env.example .env     # isi EXPO_PUBLIC_FIREBASE_* dan EXPO_PUBLIC_API_BASE_URL (nilai dari PM / pemegang akun Firebase)
 npx expo start
 ```
 
@@ -68,14 +79,15 @@ npm run lint        # expo lint
 ```text
 rawuh/
 ├── assets/                   # Aset visual dan logo (branding/)
-├── scripts/                  # Seed data Firebase, setup EAS secrets, build iOS (eksperimental)
+├── scripts/                  # Seed data Firebase, uji rules (rules-test/), setup EAS secrets, build iOS (eksperimental)
+├── server/                   # Backend Vercel Functions: denda, pembayaran Midtrans, webhook (lihat server/README.md)
 ├── src/
-│   ├── app/                  # Expo Router: (auth)/, asisten/, praktikan/ dan _layout.tsx
+│   ├── app/                  # Expo Router: (auth)/, aslab/, asisten/ (Asprak), praktikan/ dan _layout.tsx
 │   ├── components/           # Komponen UI berbasis props (ui/, izin/, location/, session/)
 │   ├── config/               # Konfigurasi runtime dan environment
 │   ├── constants/            # Konstanta lokasi (radius, akurasi, timeout)
 │   ├── data/                 # Data dummy untuk mode tanpa Firebase
-│   ├── features/             # Modul per fitur: asisten, auth, lab, praktikan, presensi
+│   ├── features/             # Modul per fitur: asisten, aslab, bulk, auth, lab, praktikan, presensi
 │   ├── services/             # Lapisan data: Firestore, lokasi, notifikasi, push, AI lokal
 │   ├── store/                # State global Zustand dan sinkronisasi realtime
 │   ├── theme/                # Token desain (warna, tipografi, spasi)
@@ -96,8 +108,10 @@ rawuh/
 
 | Dokumen | Isi |
 | :--- | :--- |
-| [docs/SRS.md](./docs/SRS.md) | Kebutuhan perangkat lunak Sprint 3 (v3.3): lingkup, model data, kebutuhan, rules, status akhir, utang teknis |
+| [docs/SRS.md](./docs/SRS.md) | Kebutuhan perangkat lunak Sprint 4 (v4.1): lingkup, model data, kebutuhan, rules, status akhir, utang teknis |
+| [docs/KONTRAK-SPRINT4.md](./docs/KONTRAK-SPRINT4.md) | Kontrak teknis Sprint 4: model data, API, status pembayaran, notifikasi, kepemilikan file |
+| [server/README.md](./server/README.md) | Backend denda dan pembayaran (Vercel Functions, Midtrans Sandbox): endpoint, environment, uji lokal |
 | [docs/README.md](./docs/README.md) | Panduan setup proyek dan pengujian rules |
 | [DESIGN.md](./DESIGN.md) | Sistem desain, komponen, dan pola lokasi, peta, izin perangkat |
 | [IOS_LIVECONTAINER_GUIDE.md](./IOS_LIVECONTAINER_GUIDE.md) | Pemasangan iOS lewat LiveContainer dan notifikasi Bark (eksperimental) |
-| [docs/arsip/](./docs/arsip/) | SRS Sprint 1 dan 2 |
+| [docs/arsip/](./docs/arsip/) | SRS Sprint 1, 2, dan 3 |

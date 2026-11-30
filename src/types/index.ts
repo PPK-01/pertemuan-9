@@ -40,7 +40,7 @@ export type User = {
   role: Role;
   /**
    * Hanya diisi untuk praktikan. DATA LAMA Sprint 2–3: sejak Sprint 4 keanggotaan ditentukan oleh
-   * `Lab.praktikanEmails`, bukan `kelas`. Dipertahankan selama masa transisi (TRANSISI-SPRINT4).
+   * `Lab.praktikanEmails`, bukan `kelas`. Dipertahankan hanya sebagai data historis.
    */
   kelas?: Kelas;
   /** Hanya diisi untuk aslab (Sprint 4): mata kuliah yang diampu. */
@@ -253,7 +253,7 @@ export type Izin = {
   sessionId: string;
   userId: string;
   userName: string;
-  kelas?: string; // data lama; sejak Sprint 4 keanggotaan lab yang menentukan (TRANSISI-SPRINT4)
+  kelas?: string; // data lama; sejak Sprint 4 keanggotaan lab yang menentukan
   alasan: string;
   status: IzinStatus;
   ai?: AiResult;

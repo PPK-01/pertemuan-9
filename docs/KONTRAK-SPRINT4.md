@@ -1,7 +1,7 @@
 # Kontrak Sprint 4: Aslab, Keanggotaan Lab, Denda, dan Pembayaran
 
 Dokumen acuan programmer dan dasar SRS v4. Pemilik: Elang (PM). Perubahan isi kontrak (tipe, rules, API) dari programmer
-lewat PR terpisah yang disetujui PM. Status: **T0 selesai** (26 Nov 2026): PR #1 dan #2 di-merge, seed `--apply` dijalankan, rules di-deploy, backend aktif di https://rawuh-ppk.vercel.app. Rumusan resmi kebutuhan ada di `docs/SRS.md` v4.1.
+lewat PR terpisah yang disetujui PM. Status: **T0 selesai** (26 Nov 2026): PR #1 dan #2 di-merge, seed `--apply` dijalankan, rules di-deploy, backend aktif di https://rawuh-ppk.vercel.app. Seluruh tahap pengerjaan sudah di-merge ke `main` (PR #3 s.d. #30); status akhir tiap kebutuhan ada di `docs/SRS.md` v4.1 §4.5.
 
 Berkas kode kontrak: `src/types/index.ts`, `src/types/bulk.ts`, `src/types/api.ts`, `src/constants/denda.ts`,
 `firestore.rules`, `server/lib/contract.ts` (salinan untuk server, **wajib sinkron**).
@@ -39,7 +39,7 @@ Keputusan tambahan PM di T0 (boleh diubah lewat PR kontrak):
 | `users/{uid}` (diubah) | + `mataKuliahIds?: string[]` (aslab). `kelas` opsional untuk praktikan | uid Auth | Pendaftaran (praktikan/asisten); aslab hanya Admin SDK |
 | `labs/{labId}` (diubah) | lama + `mataKuliahId`, `praktikanEmails[]`, `asprakEmails[]`, `graceMinutes` (int 0..60) | labId | **Aslab** pemilik MK (rules `aslabOwnsMk`); Asprak tidak lagi menulis lab |
 | `sessions/{id}` (diubah rules) | tetap | auto | Asprak yang emailnya ada di `asprakEmails` lab sesi |
-| `attendances/{sessionId}_{uid}`, `izin/{sessionId}_{uid}` | tetap; `kelas` tidak lagi wajib | deterministik | Praktikan anggota lab (atau kelas lama, masa transisi) |
+| `attendances/{sessionId}_{uid}`, `izin/{sessionId}_{uid}` | tetap; field `kelas` tidak diterima lagi oleh rules | deterministik | Praktikan anggota lab sesi |
 | `bills/{sessionId}_{userId}` (baru) | `Bill` (lihat `src/types/index.ts`) | deterministik | **Hanya Admin SDK** (server) |
 | `payments/{orderId}` (baru) | `Payment`; `orderId = {billId}-{n}`, unik per percobaan bayar | orderId | **Hanya Admin SDK** (server) |
 | `users/{uid}/devices/{deviceId}` | tetap; server membaca lewat Admin SDK untuk push | hash token | Pemilik |
@@ -74,8 +74,7 @@ Basis URL di aplikasi: `EXPO_PUBLIC_API_BASE_URL` (tanpa slash di akhir; sudah d
 
 Semua error: `{ code, message }` dengan `code` salah satu `ApiErrorCode`
 (`UNAUTHENTICATED` 401, `FORBIDDEN` 403, `INVALID_INPUT` 400, `NOT_FOUND` 404, `METHOD_NOT_ALLOWED` 405, `CONFLICT` 409, `UPSTREAM_ERROR` 502,
-`NOT_IMPLEMENTED` 501, `INTERNAL` 500). **Status T0**: tiga endpoint bisnis baru memvalidasi method dan body lalu membalas `501 NOT_IMPLEMENTED`;
-hanya `/api/health` yang berfungsi. Langkah implementasi ada di komentar TODO tiap berkas.
+`NOT_IMPLEMENTED` 501, `INTERNAL` 500). **Status**: ketiga endpoint bisnis sudah diimplementasikan (PR #7, #15, #16, #20). Kode `NOT_IMPLEMENTED` (501) dipertahankan di tipe sebagai bagian kontrak, tetapi tidak lagi dikembalikan endpoint mana pun.
 
 Environment server (nama saja; nilai hanya di Vercel): `FIREBASE_SERVICE_ACCOUNT_BASE64`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`,
 `MIDTRANS_SIGNATURE_SECRET_KEY`, `MIDTRANS_IS_PRODUCTION=false`, `DENDA_NOMINAL=5000`. Aplikasi: `EXPO_PUBLIC_API_BASE_URL`.
@@ -125,7 +124,7 @@ Pengiriman terjadi setelah penulisan berhasil dan tidak menggagalkan aksi. Token
 | N8 | Webhook: pembayaran `success` (status berubah) | Pemilik tagihan | "Pembayaran berhasil" / "Denda {Praktikum} Rp{nominal} sudah lunas." | `{ type: 'payment_success', billId }` | Detail tagihan |
 | N9 | Webhook: pembayaran `failed` (status berubah) | Pemilik tagihan | "Pembayaran belum berhasil" / "Pembayaran denda {Praktikum} gagal atau kedaluwarsa. Coba bayar lagi." | `{ type: 'payment_failed', billId }` | Detail tagihan |
 
-Root layout (`src/app/_layout.tsx`, Dhimas) menangani navigasi ketuk untuk tiga tipe baru. Rute detail tagihan ditentukan Dhimas.
+Navigasi ketuk untuk tiga tipe baru dipasang dari root layout (`src/app/_layout.tsx`) lewat `src/services/notifications.ts` dan membuka rute `/praktikan/tagihan/{billId}`.
 
 ## 6. Kepemilikan file Sprint 4 (anti merge conflict)
 
