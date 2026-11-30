@@ -283,3 +283,15 @@ Komponen yang menampilkan lab sesi menerima prop `labName` dengan arti:
 | `undefined` | Tidak ada nama lab | `ruang` sesi lama bila tidak kosong, selain itu "Lab belum diatur" |
 
 Pemanggil menentukan nilainya dengan `pickLabName(labId, foundName, isLabsLoading(status))`; `labId` yatim (data lab sudah siap tetapi tidak ditemukan) menjadi `undefined`. Teks akhir dihasilkan `resolveLabText` agar "Memuat lab…" tidak berkedip menjadi "Lab belum diatur".
+
+---
+
+## 12. Pola Area Aslab (Sprint 4)
+
+Seluruh layar Aslab (`src/app/aslab/**`, `src/features/aslab/**`, `src/features/bulk/**`) mengikuti token `src/theme` dan komponen `src/components/ui` dengan standar NFR-19:
+
+- **Target sentuh & state:** Semua tombol/baris aksi minimal `44dp` (`layout.minTouch`). Setiap daftar/layar memuat `LoadingState`, `SyncErrorState` (dengan retry bila tersedia), dan `EmptyState` yang jelas.
+- **Penanganan error:** Error Firebase di listener maupun aksi tulis dipetakan melalui `mapFirebaseError` (`src/services/errors.ts`), tidak menampilkan `err.message` mentah.
+- **Dashboard Aslab (`/aslab`, `AslabDashboard`):** Menampilkan ringkasan jumlah lab, praktikan unik, dan sesi dibuka; status tiap lab beserta lokasi dan jadwal terdekat; jadwal berlangsung & akan datang; serta filter periode (`Hari ini`, `Minggu ini`, `Bulan ini`) untuk ringkasan keuangan denda (`bills`) dan riwayat sesi ditutup.
+- **Anggota Lab & Pindah Lab (`/aslab/anggota/[labId]`, `AnggotaLabScreen`):** Menggunakan validator dan service yang sama dengan bulk insert (`validateBulkRows`, `submitBulkMemberInsert`). Pindah anggota antar lab dalam satu mata kuliah dilakukan dalam satu `writeBatch` (`moveLabMember`).
+- **Bulk Insert (`/aslab/bulk`, `/aslab/bulk/[kind]`):** Mendukung pratinjau CSV/tabel, validasi baris, dan peringatan akun belum terdaftar sebelum submit.
