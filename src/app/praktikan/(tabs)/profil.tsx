@@ -405,7 +405,7 @@ const styles = StyleSheet.create({
   },
   infoValue: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     fontWeight: '600',
     color: colors.text,
   },
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   },
   barkFeedback: {
     ...typography.caption,
-    fontSize: 12,
+    fontSize: typography.caption.fontSize,
     fontWeight: '600',
   },
   barkFeedbackSuccess: {

@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   },
   izinSnippet: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.text,
     fontStyle: 'italic',
   },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DefaultTheme, Stack, router, useSegments, type Href } from 'expo-router';
+import { Stack, router, useSegments, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
@@ -16,19 +16,6 @@ import {
 import type { NotifPayload } from '@/types';
 import { colors } from '@/theme/colors';
 import { getHomeRouteForRole } from '@/utils/routes';
-
-const navigationTheme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    primary: colors.primary,
-    background: colors.background,
-    card: colors.surface,
-    text: colors.text,
-    border: colors.border,
-    notification: colors.feedback.danger.text,
-  },
-};
 
 export default function RootLayout() {
   const currentUser = useCurrentUser();

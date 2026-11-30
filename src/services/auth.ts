@@ -14,7 +14,6 @@ import { createId } from '@/utils/id';
 
 const FALLBACK_AUTH_KEY = '@rawuh_fallback_current_user_id';
 
-let fallbackCurrentUser: User | null = null;
 const fallbackAuthListeners = new Set<(user: User | null) => void>();
 
 // Penanda proses registrasi untuk mencegah race condition pada observeAuth (A-1, FR-16)
@@ -42,7 +41,6 @@ export async function register(input: RegisterInput): Promise<Result<User>> {
 
     const updated = [...getFallbackUsers(), newUser];
     setFallbackUsers(updated);
-    fallbackCurrentUser = newUser;
     await safeStorage.setItem(FALLBACK_AUTH_KEY, newUser.id);
     notifyFallbackAuth(newUser);
 
@@ -114,7 +112,6 @@ export async function login(email: string, password: string): Promise<Result<Use
       return { ok: false, code: 'INVALID_INPUT', message: 'Email atau kata sandi salah' };
     }
 
-    fallbackCurrentUser = user;
     await safeStorage.setItem(FALLBACK_AUTH_KEY, user.id);
     notifyFallbackAuth(user);
 
@@ -152,7 +149,6 @@ export async function login(email: string, password: string): Promise<Result<Use
 
 export async function logout(): Promise<Result> {
   if (!isFirebaseReady || !auth) {
-    fallbackCurrentUser = null;
     await safeStorage.removeItem(FALLBACK_AUTH_KEY);
     notifyFallbackAuth(null);
     return { ok: true, data: undefined };
@@ -173,7 +169,6 @@ export function observeAuth(onUser: (user: User | null) => void): () => void {
     safeStorage.getItem(FALLBACK_AUTH_KEY).then((savedUid) => {
       if (savedUid) {
         const found = getFallbackUsers().find((u) => u.id === savedUid) ?? null;
-        fallbackCurrentUser = found;
         onUser(found);
       } else {
         onUser(null);

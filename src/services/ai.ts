@@ -68,7 +68,7 @@ function matchKeyword(normalized: string, keyword: string): boolean {
  */
 export function categorizeIzin(alasan: string): IzinKategori {
   const norm = normalizeText(alasan);
-  const categories: Array<Exclude<IzinKategori, 'lainnya'>> = [
+  const categories: Exclude<IzinKategori, 'lainnya'>[] = [
     'sakit',
     'keluarga',
     'akademik',
@@ -121,7 +121,6 @@ let modelLabels: string[] = ['negatif', 'netral', 'positif'];
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { createSentimentClassifier } = require('../../ai/sentiment.js');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const modelEdom = require('../../ai/model-edom.json');
   if (Array.isArray(modelEdom?.labels)) {
     modelLabels = modelEdom.labels;
