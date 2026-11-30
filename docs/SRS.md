@@ -4,7 +4,7 @@ PM: Elang · Tim: Dhimas, Ibrahim · Sprint: 4 · Versi 4.1 (lanjutan SRS v3.3) 
 
 > **Versi sebelumnya:** SRS v1.3 (Sprint 1), v2.2 (Sprint 2), dan v3.3 (Sprint 3) di `docs/arsip/`. Rujukan "SRS v3 §x" di kode dan `DESIGN.md` mengacu ke v3.3. Rujukan baru sejak Sprint 4 ditulis "SRS v4 §x".
 
-> **Hubungan dengan kontrak:** detail teknis (model data lengkap, kontrak API, pemetaan status, kepemilikan file, daftar transisi) ada di `docs/KONTRAK-SPRINT4.md`. SRS ini menetapkan **apa** yang harus jadi dan **kapan dianggap selesai**, lalu merujuk kontrak untuk **cara membangunnya**. Bila keduanya bertentangan, PM memutuskan dan memperbaiki salah satunya lewat PR.
+> **Hubungan dengan kontrak:** detail teknis (model data lengkap, kontrak API, pemetaan status, kepemilikan file, sisa pekerjaan transisi yang menjadi backlog) ada di `docs/KONTRAK-SPRINT4.md`. SRS ini menetapkan **apa** yang harus jadi dan **kapan dianggap selesai**, lalu merujuk kontrak untuk **cara membangunnya**. Bila keduanya bertentangan, PM memutuskan dan memperbaiki salah satunya lewat PR.
 
 ## 1. Pendahuluan
 
@@ -62,7 +62,7 @@ Dokumen ini juga membagi tugas Dhimas dan Ibrahim dan menetapkan tahapan pengerj
 1. Elang menjadi PM Sprint 4. Karena kelompok hanya tiga orang, asprak mengizinkan PM ikut menulis kode **secara terbatas**; penulisan kode fitur tetap pekerjaan utama programmer. Kode PM dibatasi pada fondasi dan kontrak (Tahap 0).
 2. Studi kasus dipaparkan umum oleh asprak; implementasi dibebaskan ke tiap kelompok. Penafsiran tim: lab = rombongan praktikum per mata kuliah; nominal denda tetap Rp5.000; grace period bawaan 15 menit, dapat diatur 0–60 menit per lab.
 3. Data awal Sprint 4 dibuat skrip `server/scripts/seed-sprint4.ts`: 2 mata kuliah, 1 akun Aslab, dan 6 lab lama dimigrasi (semua Asprak dimasukkan ke semua lab; tiga lab yang dipakai sesi berisi praktikan kelas A).
-4. Selama masa transisi, rules masih menerima jalur `kelas` lama (ditandai `TRANSISI-SPRINT4`) agar aplikasi Sprint 3 tetap berjalan sampai query praktikan dipindah ke keanggotaan lab (kontrak §8).
+4. Masa transisi `kelas` → keanggotaan lab sudah berakhir: klien praktikan memakai keanggotaan lab (PR #17) dan cabang `TRANSISI-SPRINT4` di rules sudah dihapus (PR #30). Field `kelas` pada data lama hanya dipertahankan sebagai data historis (kontrak §8).
 5. Pembayaran Sandbox diuji dengan simulator Midtrans; tidak ada uang sungguhan.
 
 ## 2. Aktor dan Hak Akses
@@ -245,7 +245,42 @@ N7 (tagihan baru), N8 (pembayaran berhasil), dan N9 (pembayaran gagal/perlu tind
 
 ### 4.5 Status Akhir Kebutuhan
 
-Diisi PM setelah audit `main` sebelum gladi (Minggu 29 Nov atau Senin 30 Nov 2026), dengan kolom: ID, prioritas, status (Selesai/Sebagian/Ditunda), catatan/PR.
+Hasil audit `main` (commit `e2d6d36`, Senin 30 Nov 2026, sebelum gladi). Pemeriksaan otomatis: `npx tsc --noEmit` (aplikasi dan `-p server`) bersih, `npx expo lint` 0 error dan 11 peringatan, uji emulator rules 64/64. Status: **Selesai**, **Sebagian**, atau **Ditunda**. Temuan kode yang tidak diperbaiki karena code freeze dicatat di kolom catatan dan di bagian 15. Nomor PR merujuk repo `PPK-01/pertemuan-9`.
+
+| ID | Prioritas | Status | Catatan / PR |
+| --- | --- | --- | --- |
+| FR-60 | Must | Selesai | Akun aslab dari seed (#2); routing role ke `/aslab` di `src/app/_layout.tsx` (#5); layar `/aslab` hanya memuat mata kuliah dari `User.mataKuliahIds` (#11, `src/services/aslab.ts`) |
+| FR-61 | Must | Selesai | CRUD lab di `src/app/aslab/lab/**` dan `src/features/aslab/LabFormAslab.tsx` (#11, #13); menu kelola lab Asprak dihapus (#6, #14). Larangan hapus lab yang dipakai sesi belum Ditutup hanya dicek di `src/services/labs.ts:376`, tidak di rules (bagian 15) |
+| FR-62 | Must | Selesai | Isian `graceMinutes` 0–60 di `LabFormAslab.tsx` (#11), divalidasi rules; dipakai penghitungan denda (#7) |
+| FR-63 | Must | Selesai | Form lab dan bulk CSV lab: `src/app/aslab/bulk/[kind].tsx`, `src/features/bulk/**`, simpan lewat `writeBatch` di `src/services/aslab.ts` (#14, #19) |
+| FR-64 | Must | Selesai | Single insert di `src/features/aslab/anggota/AnggotaLabScreen.tsx` (#21); bulk praktikan lewat layar review (#19) |
+| FR-65 | Must | Selesai | Sama dengan FR-64 untuk Asprak (#21, #19) |
+| FR-66 | Must | Selesai | Template CSV per jenis: `src/features/bulk/utils/template.ts` (#14); header wajib memuat semua kolom template (#19) |
+| FR-67 | Must | Selesai | `src/features/bulk/components/BulkReviewList.tsx` (#19): terima/tolak, ubah, "terima semua yang valid", peringatan akun belum terdaftar. Format pesan baris belum persis §4.3 (bagian 15) |
+| FR-68 | Must | Selesai | Pindah praktikan dan Asprak dalam satu `writeBatch` (`arrayRemove` + `arrayUnion`) di `src/services/aslab.ts`, UI di `AnggotaLabScreen.tsx` (#23). Pesan penolakan memakai teks berbeda dari §4.3 (bagian 15) |
+| FR-69 | Must | Selesai | `src/features/aslab/dashboard/AslabDashboard.tsx` dan `src/store/aslabStore.ts` (#28): jumlah lab dan praktikan, status Sesi dibuka per lab, jadwal berlangsung dan akan datang |
+| FR-70 | Must | Selesai | Dashboard yang sama (#28): riwayat sesi Ditutup, tagihan (total, lunas, belum lunas, nominal), filter Hari ini, Minggu ini, Bulan ini. Di data produksi belum ada tagihan |
+| FR-71 | Must | Selesai | Asprak dibatasi `isAsprakOfLab` di `src/store/appStore.ts` (#6); menu kelola lab dihapus. Warisan Sprint 2 belum dipensiunkan: "Kelola kelas" (`src/app/asisten/index.tsx:206`) dan pilihan `kelas` di form sesi (backlog kontrak §8 butir 9) |
+| FR-72 | Must | Selesai | `server/api/fines/generate.ts` (#7) memakai `computeLateMinutes` (`> startAt + graceMinutes`); tutup sesi memanggilnya (#8, `src/app/asisten/sesi/[id].tsx`) |
+| FR-73 | Must | Selesai | Tagihan `bills/{sessionId}_{userId}` lewat `create()` sehingga idempoten (#7); tombol "Buat denda" untuk mengulang (#8). Izin disetujui tidak punya presensi sehingga tidak ditagih |
+| FR-74 | Must | Selesai | `src/app/praktikan/tagihan/index.tsx` dan `[id].tsx` (#9) |
+| FR-75 | Must | Selesai | `server/api/payments/create.ts` dan tombol Bayar/Lanjutkan pembayaran/Bayar ulang (#15, #20); `EXPO_PUBLIC_API_BASE_URL` di profile preview (#25). Tanpa secret key di aplikasi |
+| FR-76 | Must | Selesai | `server/api/payments/notification.ts` (#16): signature SHA-512 timing-safe, transaksi Firestore idempoten, order lama diabaikan. Uji manual signature salah dan notifikasi ganda masuk gladi |
+| FR-77 | Must | Selesai | N7 di `fines/generate` (#7), N8/N9 di webhook (#16), semuanya lewat `server/lib/push.ts`; ketuk membuka detail tagihan (#22, `src/services/notifications.ts`) |
+| FR-78 | Must | Selesai | `src/app/praktikan/tagihan/riwayat.tsx` dan `PaymentRow.tsx` (#24): sesi, tanggal tagihan, nominal, waktu transaksi, status; data dari Firestore |
+| FR-32 / FR-33 | Must | Selesai | Sesi praktikan lewat satu listener `where('labId', '==', X)` per lab keanggotaan, `src/services/sessions.ts` (#17) |
+| FR-07 / FR-35 | Must | Selesai | Syarat "terdaftar di lab sesi" di `src/services/attendance.ts` dan rules (#17, #30) |
+| FR-47 | Must | Selesai | Tidak ada kode khusus di panel: panel memakai sesi dari listener per lab (#17) |
+| FR-51 | Must | Selesai | Penerima N1–N4 dan N6 dihitung dari `praktikanEmails` lab sesi, `src/services/push.ts` (#17) |
+| Pendaftaran tanpa kelas | Should | Selesai | `src/app/(auth)/daftar.tsx` dan `src/services/auth.ts` tidak lagi memilih kelas (#17) |
+| FR-31 | Must | Selesai | Rules dan uji emulator (#2, #4), cabang transisi dihapus (#30); 64/64 lulus saat audit. Deploy rules setelah #30 oleh PM belum dapat diverifikasi dari repo; pastikan sebelum gladi |
+| FR-12 | Must | Menunggu gladi | Alur demo 4–7 dan skenario tepi dijalankan di dua HP Android saat gladi |
+| NFR-19 | Must | Sebagian | Konsistensi UI (#26, #28, #29): tidak ada warna langsung di luar `src/theme`, tidak ada tombol di bawah 44dp, setiap daftar punya empty/loading/error state. Sisa: 20 `fontSize` angka langsung di 10 berkas dan 11 peringatan lint (bagian 15) |
+| NFR-20 | Must | Selesai | Repo hanya memuat `.env.example`; `.gitignore` menutup `.env*`, `server/.env*`, dan `*firebase-adminsdk*.json`; status pembayaran hanya berubah lewat webhook terverifikasi |
+| NFR-21 | Must | Selesai | `listenBillsForPraktikan` dan `listenPaymentsForPraktikan` membaca langsung dari Firestore (`src/services/denda.ts`) |
+| NFR-22 | Must | Sebagian | Idempoten terpenuhi (transaksi + deduplikasi push). Batas 5 detik tidak diukur dan bisa terlampaui karena push ditunggu sebelum membalas (`server/api/payments/notification.ts:174-215`); Midtrans mengulang notifikasi yang gagal |
+| NFR-23 | Must | Selesai | Firebase Spark, Vercel Hobby, Midtrans Sandbox, Expo Push Service, OpenFreeMap |
+| NFR-24 | Must | Selesai | Review memakai `FlatList` (`BulkReviewList.tsx`), simpan dalam `writeBatch`. Uji 500 baris di perangkat masuk gladi |
 
 ## 5. Integrasi AI
 
@@ -268,8 +303,8 @@ Tidak berubah dari v2.2 bagian 5 (model sentimen EDOM lokal untuk izin).
 | `users` | Pemilik, Asprak, **Aslab** | Pendaftaran praktikan/Asprak; role `aslab` ditolak dari klien |
 | `mataKuliah` | Pengguna login | Tidak ada (seed) |
 | `labs` | Pengguna login | **Aslab** pemilik mata kuliah, dengan validasi field (4.2); Asprak tidak lagi |
-| `sessions` | Asprak, Aslab, praktikan anggota lab (+ jalur kelas lama selama transisi) | Asprak yang terdaftar di lab sesi |
-| `attendances`, `izin` | Tetap + Aslab | Praktikan anggota lab sesi (+ jalur kelas lama selama transisi) |
+| `sessions` | Asprak, Aslab, praktikan anggota lab | Asprak yang terdaftar di lab sesi |
+| `attendances`, `izin` | Tetap + Aslab | Praktikan anggota lab sesi |
 | `bills` | Pemilik, Asprak lab terkait, Aslab | **Tidak ada** (server) |
 | `payments` | Pemilik, Asprak lab terkait, Aslab | **Tidak ada** (server) |
 
@@ -421,7 +456,7 @@ Catatan:
 
 - PR rules/tipe yang dibutuhkan di tengah tahap diajukan sedini mungkin karena perlu persetujuan dan deploy oleh PM.
 - Bila satu tahap tersendat, PM memakai urutan pemangkasan di 4.1, bukan melompati gerbang.
-- Penghapusan cabang `TRANSISI-SPRINT4` dilakukan setelah Dhimas menyelesaikan perubahan FR lama (Tahap 2).
+- Penghapusan cabang `TRANSISI-SPRINT4` dilakukan setelah Dhimas menyelesaikan perubahan FR lama (Tahap 2); selesai lewat PR #30.
 
 ## 12. Alur Git dan Konfigurasi
 
@@ -436,7 +471,7 @@ Catatan:
 
 - Alur 4, 5, 6, dan 7 berjalan penuh di dua HP Android dengan Firebase, Vercel, dan Midtrans Sandbox sungguhan.
 - Seluruh FR Must (FR-60 s.d. FR-78 dan FR lama yang diubah) terpenuhi atau tercatat di 4.5 beserta alasannya; NFR-19 s.d. NFR-24 terpenuhi.
-- Cabang `TRANSISI-SPRINT4` di rules dihapus, rules di-deploy, dan 56+ kasus uji emulator lulus.
+- Cabang `TRANSISI-SPRINT4` di rules dihapus, rules di-deploy, dan 64 kasus uji emulator lulus.
 - Tidak ada rahasia di repo atau bundle aplikasi; webhook memverifikasi signature.
 - Tidak ada `console.error`, tidak ada `any`, tidak ada warna langsung di luar `src/theme`; `npx tsc --noEmit` aplikasi dan `npx tsc --noEmit -p server` lolos; `npx expo lint` tanpa error.
 - Semua perubahan lewat PR; tidak ada push langsung ke `main`.
@@ -451,14 +486,23 @@ Catatan:
 | Webhook tidak sampai saat demo | Uji webhook sehari sebelum demo; riwayat notifikasi di dashboard Midtrans; status juga dapat dicek ulang server lewat API status (Core API Read) |
 | Midtrans Sandbox lambat/tidak tersedia | Uji sehari sebelum demo; alur denda (Alur 5) tetap dapat didemokan tanpa pembayaran |
 | Merge conflict pada store dan root layout | Store terpisah per domain; root layout hanya Dhimas; titik belok routing Aslab disepakati |
-| Transisi `kelas` → keanggotaan lab merusak alur Sprint 3 | Rules transisi; uji emulator; penghapusan cabang transisi hanya setelah klien dipindah |
+| Transisi `kelas` → keanggotaan lab merusak alur Sprint 3 | Rules transisi; uji emulator; penghapusan cabang transisi hanya setelah klien dipindah. Teratasi: klien dipindah (PR #17), cabang dihapus (PR #30) |
 | Satu-satunya pemegang EAS (Dhimas) tidak tersedia | Native dependency dipasang di Tahap 0; dev build sekali; APK preview dibuat lebih awal (Minggu) |
 | Waktu sangat terbatas (± 3,5 hari) | Tahap 0 selesai sebelum programmer mulai; gerbang per tahap; pemangkasan terencana |
 
 ## 15. Utang Teknis dan Backlog
 
 - Utang teknis v3.3 bagian 15 tetap berlaku kecuali yang diselesaikan dan dicatat di 4.5.
-- Daftar `TRANSISI-SPRINT4` (kontrak §8): wajib dibereskan sebelum gladi.
+- Sisa daftar transisi (kontrak §8): butir rules 1–4 dan butir klien 5–7 selesai (PR #17, #30); butir 8–10 menjadi backlog pasca-sprint (tipe `Lab` Sprint 4 masih opsional, koleksi `kelasPraktikum` dan layar kelola kelas Sprint 2, seed lama).
+- Temuan audit akhir `main` (30 Nov 2026) yang tidak diperbaiki karena code freeze:
+  - `console.error` di `server/lib/http.ts:41` dan `server/scripts/seed-sprint4.ts:229` (melanggar butir DoD §13; ganti `console.warn` atau jadikan pengecualian tertulis).
+  - 20 nilai `fontSize` angka langsung di 10 berkas (`(auth)/login`, `(auth)/daftar`, tab praktikan `jadwal`/`profil`/`riwayat`, `praktikan/izin/[id]`, `praktikan/sesi/[id]`, `LabMap`, `LabMap.web`, `LabMarker`); sebaiknya memakai token `typography` (NFR-19).
+  - 11 peringatan lint (variabel tak terpakai, `setState` di dalam effect pada `asisten/izin/[id]`, `asisten/sesi/[id]`, `useSyncRetry`, direktif eslint tak terpakai).
+  - Menu "Kelola kelas" Asprak (`src/app/asisten/index.tsx:206`, `src/app/asisten/kelas/**`) dan pilihan `kelas` di form sesi masih ada; layar masih menampilkan `session.kelas` (`PresensiSheet.tsx:34`, `RiwayatItem.tsx:23`).
+  - Webhook `payments/notification` menunggu pengiriman push (batas 5 detik per permintaan) sebelum membalas, sehingga NFR-22 bisa terlampaui bila Expo Push lambat.
+  - Larangan menghapus lab yang masih dipakai sesi belum Ditutup hanya dicek di service (`src/services/labs.ts:376`), tidak di rules.
+  - Dua pesan belum persis §4.3: layar review CSV menampilkan "Baris ke-{n}" dengan alasan per kolom (bukan satu kalimat "Baris {n}: {kolom} {alasan}."), dan penolakan pindah anggota memakai "Email sudah terdaftar di lab ini." (`AnggotaLabScreen.tsx:330`).
+  - Data produksi yang perlu dirapikan Aslab sebelum gladi: sesi lama tanpa `labId` atau dengan `labId` yang tidak ada, dan praktikan yang terdaftar di dua lab pada mata kuliah yang sama (melanggar aturan §4.2).
 - Backlog baru: verifikasi email akun (6.4), pemindahan project Expo ke Organization agar PM dapat melihat/membuat build, pensiun `kelasPraktikum` dan seed lama, uji otomatis endpoint server, ekspor laporan keuangan Aslab.
 
 ## 16. Riwayat Perubahan
