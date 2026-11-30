@@ -77,7 +77,7 @@ Di Midtrans Dashboard (Sandbox) → Settings → Payment → **Payment Notificat
 https://<domain>/api/payments/notification
 ```
 
-Keabsahan notifikasi diverifikasi dengan `signature_key = SHA512(order_id + status_code + gross_amount + SIGNATURE_SECRET_KEY)` secara timing-safe. Pembaruan `payments/{order_id}` dan `bills/{billId}` berjalan idempoten dalam satu transaksi Firestore (order lama diabaikan agar tidak menimpa `lastOrderId` terbaru).
+Keabsahan notifikasi diverifikasi dengan `signature_key = SHA512(order_id + status_code + gross_amount + SIGNATURE_SECRET_KEY)` secara timing-safe. Pembaruan `payments/{order_id}` dan `bills/{billId}` berjalan idempoten dalam satu transaksi Firestore: notifikasi `settlement` (`success`) dari order lama tetap melunaskan tagihan (`bills/{billId}.status = 'success'`), sedangkan status `pending`/`failed` dari order lama diabaikan agar tidak menimpa `lastOrderId` terbaru atau tagihan yang sudah lunas.
 
 ### Uji webhook manual dengan `curl`
 
