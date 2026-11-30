@@ -10,7 +10,6 @@ export type IzinValidationResult = {
  */
 export function validateAlasanIzin(rawText: string): IzinValidationResult {
   // 1. Buang karakter kontrol (ASCII 0-31 kecuali newline)
-  // eslint-disable-next-line no-control-regex
   const stripped = rawText.replace(/[\x00-\x09\x0B-\x1F\x7F]/g, '');
 
   // 2. Ringkas spasi berlebih

@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   },
   statusDescription: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.textMuted,
     lineHeight: 20,
     marginTop: 2,
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
   },
   noteBody: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.text,
     fontStyle: 'italic',
   },

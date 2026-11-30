@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   sheetSubtitle: {
     ...typography.body,
     color: colors.textMuted,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
   },
   formGroup: {
     gap: spacing.md,
@@ -247,12 +247,12 @@ const styles = StyleSheet.create({
   },
   footerText: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.textMuted,
   },
   linkText: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.primary,
     fontWeight: '700',
     textDecorationLine: 'underline',
