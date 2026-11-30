@@ -183,20 +183,20 @@ Perubahan FR lama karena keanggotaan lab (FR-07/32/33/35/47/51, pendaftaran tanp
 
 Cari di repo dengan `grep -rn TRANSISI-SPRINT4`. Semua cabang "kelas lama" bertahan sampai klien praktikan memakai keanggotaan lab.
 
-`firestore.rules` (Elang menghapus setelah klien dipindah dan data dimigrasi):
+`firestore.rules` (Elang; butir 1-4 **selesai** lewat PR `chore/elang-hapus-transisi-rules`, `grep -rn TRANSISI-SPRINT4 firestore.rules` kini kosong; rules di-deploy Elang setelah merge):
 
-1. `sessions` read praktikan: cabang `resource.data.kelas == me().kelas`.
-2. `sessions` update dan delete: cabang sesi lama tanpa `labId` (`!('labId' in resource.data)`).
-3. `attendances` create: cabang `sessionOf(...).kelas == me().kelas` dan `kelas` opsional pada dokumen.
-4. `izin` create: cabang `sessionOf(...).kelas == me().kelas` dan `kelas` opsional pada dokumen.
+1. [selesai] `sessions` read praktikan: cabang `resource.data.kelas == me().kelas`. Kini hanya `('labId' in resource.data) && isPraktikanOfLab(...)`.
+2. [selesai] `sessions` update dan delete: cabang sesi lama tanpa `labId` (`!('labId' in resource.data)`). Kini `labId` wajib; sesi tanpa `labId` tidak bisa diubah atau dihapus klien.
+3. [selesai] `attendances` create: cabang `sessionOf(...).kelas == me().kelas` dan `kelas` opsional pada dokumen. Field `kelas` tidak diterima lagi.
+4. [selesai] `izin` create: cabang `sessionOf(...).kelas == me().kelas` dan `kelas` opsional pada dokumen. Field `kelas` tidak diterima lagi.
 
-Kode aplikasi (Dhimas, kecuali dicatat lain):
+Kode aplikasi (Dhimas, kecuali dicatat lain). Butir 5-7 **selesai** lewat PR #17; butir 8-10 menjadi **backlog pasca-sprint**:
 
-5. `listenSessions` memakai `where('kelas', '==', user.kelas)` -> pindah ke query per `labId` (satu listener per lab keanggotaan). Perlu cara mengetahui lab anggota: baca `labs` lalu saring `praktikanEmails`.
-6. Pendaftaran praktikan yang mewajibkan `kelas` (`src/app/(auth)/daftar.tsx`, `src/services/auth.ts`) -> hentikan.
-7. Klien masih menulis `kelas` pada presensi/izin; `Izin.kelas` bertipe wajib di `src/types/index.ts` -> jadikan opsional lewat PR kontrak. Bagian tipe sudah selesai (`Izin.kelas` opsional); sisanya (klien berhenti menulis `kelas` pada presensi/izin) dikerjakan Dhimas.
-8. Tipe `Lab` Sprint 4 (`mataKuliahId`, `praktikanEmails`, `asprakEmails`, `graceMinutes`) opsional -> wajibkan setelah seed `--apply` dan setelah semua lab punya field itu.
-9. Koleksi `kelasPraktikum` dan layar kelola kelas (Sprint 2) -> pensiun setelah `kelas` tidak dipakai (Ibrahim memindahkan/menghapus layarnya).
-10. Seed lama (`scripts/seed-firebase.js`, `scripts/seed-labs.js`) menulis lab tanpa field Sprint 4 dan tidak lolos rules baru bila dijalankan lewat klien -> sesuaikan atau pensiunkan.
+5. [selesai, #17] `listenSessions` memakai `where('kelas', '==', user.kelas)` -> pindah ke query per `labId` (satu listener per lab keanggotaan). Perlu cara mengetahui lab anggota: baca `labs` lalu saring `praktikanEmails`.
+6. [selesai, #17] Pendaftaran praktikan yang mewajibkan `kelas` (`src/app/(auth)/daftar.tsx`, `src/services/auth.ts`) -> hentikan.
+7. [selesai, #17] Klien masih menulis `kelas` pada presensi/izin; `Izin.kelas` bertipe wajib di `src/types/index.ts` -> jadikan opsional lewat PR kontrak. Bagian tipe sudah selesai (`Izin.kelas` opsional); klien juga sudah berhenti menulis `kelas` pada presensi/izin.
+8. [backlog pasca-sprint] Tipe `Lab` Sprint 4 (`mataKuliahId`, `praktikanEmails`, `asprakEmails`, `graceMinutes`) opsional -> wajibkan setelah seed `--apply` dan setelah semua lab punya field itu.
+9. [backlog pasca-sprint] Koleksi `kelasPraktikum` dan layar kelola kelas (Sprint 2) -> pensiun setelah `kelas` tidak dipakai (Ibrahim memindahkan/menghapus layarnya).
+10. [backlog pasca-sprint] Seed lama (`scripts/seed-firebase.js`, `scripts/seed-labs.js`) menulis lab tanpa field Sprint 4 dan tidak lolos rules baru bila dijalankan lewat klien -> sesuaikan atau pensiunkan.
 
 Urutan rilis data (Elang): `seed-sprint4.ts` dry-run -> `--apply` -> deploy `firestore.rules`. Lab yang belum dimigrasi tidak bisa diubah klien dan praktikan di dalamnya tidak lolos cabang lab.

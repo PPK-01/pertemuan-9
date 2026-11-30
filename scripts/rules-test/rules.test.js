@@ -70,7 +70,9 @@ const lab = (over) => ({
   await t('LIST p1 where labId in [lab1]', () => getDocs(query(collection(p1, 'sessions'), where('labId', 'in', ['lab1']))), true);
   await t('LIST p1 where labId in [lab1,lab2] (bukan anggota lab2) ditolak', () => getDocs(query(collection(p1, 'sessions'), where('labId', 'in', ['lab1', 'lab2']))), false);
   await t('LIST p4 anggota dua lab where labId in [lab1,lab2]', () => getDocs(query(collection(as('p4', 'p4@x.id'), 'sessions'), where('labId', 'in', ['lab1', 'lab2']))), true);
-  await t('LIST p2 where kelas==A (jalur lama)', () => getDocs(query(collection(p2, 'sessions'), where('kelas', '==', 'A'))), true);
+  await t('LIST p2 where kelas==A (jalur lama) ditolak', () => getDocs(query(collection(p2, 'sessions'), where('kelas', '==', 'A'))), false);
+  await t('praktikan kelas A get sesi tanpa labId ditolak', () => getDoc(doc(p2, 'sessions/sLegacy')), false);
+  await t('praktikan kelas A get sesi s3 (jalur kelas lama) ditolak', () => getDoc(doc(p2, 'sessions/s3')), false);
   await t('LIST p1 (tanpa kelas) where kelas==A ditolak', () => getDocs(query(collection(p1, 'sessions'), where('kelas', '==', 'A'))), false);
   await t('LIST p1 tanpa filter ditolak', () => getDocs(collection(p1, 'sessions')), false);
   await t('LIST asisten tanpa filter', () => getDocs(collection(a1, 'sessions')), true);
@@ -80,9 +82,12 @@ const lab = (over) => ({
   const newSes = (labId) => ({ praktikum: 'PPK', kelas: 'Z', topik: 't', labId, startAt: '2026-11-27T01:00:00Z', endAt: '2026-11-27T03:00:00Z', status: 'scheduled', createdBy: 'a1' });
   await t('asisten create sesi di lab miliknya', () => setDoc(doc(a1, 'sessions/n1'), newSes('lab1')), true);
   await t('asisten create sesi di lab lain ditolak', () => setDoc(doc(a1, 'sessions/n2'), newSes('lab2')), false);
-  await t('asisten update sesi legacy tanpa labId', () => updateDoc(doc(a1, 'sessions/sLegacy'), { topik: 'baru' }), true);
+  await t('asisten update sesi legacy tanpa labId ditolak', () => updateDoc(doc(a1, 'sessions/sLegacy'), { topik: 'baru' }), false);
+  await t('asisten update sesi legacy sambil menambah labId ditolak', () => updateDoc(doc(a1, 'sessions/sLegacy'), { labId: 'lab1' }), false);
+  await t('asisten delete sesi legacy tanpa labId ditolak', () => deleteDoc(doc(a1, 'sessions/sLegacy')), false);
   await t('asisten pindahkan sesi ke lab lain ditolak', () => updateDoc(doc(a1, 'sessions/n1'), { labId: 'lab2' }), false);
   await t('asisten lain (lab2) update sesi lab1 ditolak', () => updateDoc(doc(as('a2', 'asp2@x.id'), 'sessions/n1'), { topik: 'x' }), false);
+  await t('asisten delete sesi scheduled lab miliknya', async () => { await setDoc(doc(a1, 'sessions/n3'), newSes('lab1')); return deleteDoc(doc(a1, 'sessions/n3')); }, true);
 
   // --- labs
   await t('aslab create lab MK sendiri', () => setDoc(doc(al1, 'labs/new1'), lab({})), true);
@@ -111,17 +116,20 @@ const lab = (over) => ({
   const att = (extra) => ({ sessionId: 's1', userId: 'p1', code: '1234', timestamp: serverTimestamp(), labId: 'lab1', lokasi: { lat: -7.7, lng: 110.3, akurasiM: 10, jarakM: 5, mocked: false }, ...extra });
   await t('presensi anggota lab tanpa kelas', () => setDoc(doc(p1, 'attendances/s1_p1'), att({})), true);
   await t('presensi non-anggota & beda kelas ditolak', () => setDoc(doc(p3, 'attendances/s1_p3'), att({ userId: 'p3' })), false);
-  await t('presensi jalur kelas lama (p2 kelas A di sesi s3)', async () => {
+  await t('presensi jalur kelas lama (p2 kelas A di sesi s3) ditolak', async () => {
     await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'sessions/s3/private/code'), { code: '1234' }); await updateDoc(doc(c.firestore(), 'sessions/s3'), { status: 'open' }); });
-    return setDoc(doc(p2, 'attendances/s3_p2'), att({ sessionId: 's3', userId: 'p2', labId: 'lab2', kelas: 'A' }));
-  }, true);
-  await t('presensi kelas salah dikirim ditolak', () => setDoc(doc(p1, 'attendances/s1_p1x'), att({ kelas: 'B' })), false);
+    return setDoc(doc(p2, 'attendances/s3_p2'), att({ sessionId: 's3', userId: 'p2', labId: 'lab2' }));
+  }, false);
+  await t('presensi anggota lab mengirim field kelas ditolak', () => setDoc(doc(p1, 'attendances/s1_p1x'), att({ kelas: 'A' })), false);
+  await t('presensi anggota lab mengirim kelas salah ditolak', () => setDoc(doc(p1, 'attendances/s1_p1y'), att({ kelas: 'B' })), false);
   await t('aslab baca attendances', () => getDocs(collection(al1, 'attendances')), true);
 
   // --- izin
   const izin = (extra) => ({ sessionId: 's5', userId: 'p1', userName: 'P Satu', alasan: 'sakit demam tinggi', status: 'pending_ai', createdAt: 'x', updatedAt: 'x', ...extra });
   await t('izin anggota lab tanpa kelas', () => setDoc(doc(p1, 'izin/s5_p1'), izin({})), true);
   await t('izin non-anggota ditolak', () => setDoc(doc(p3, 'izin/s5_p3'), izin({ userId: 'p3' })), false);
+  await t('izin anggota lab mengirim field kelas ditolak', () => setDoc(doc(as('p4', 'p4@x.id'), 'izin/s5_p4'), izin({ userId: 'p4', userName: 'P Empat', kelas: 'A' })), false);
+  await t('izin jalur kelas lama (p2 kelas A di sesi s3) ditolak', () => setDoc(doc(p2, 'izin/s3_p2'), izin({ sessionId: 's3', userId: 'p2', userName: 'P Dua' })), false);
 
   // --- bills / payments
   await t('pemilik baca bill', () => getDoc(doc(p1, 'bills/s1_p1')), true);
