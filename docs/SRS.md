@@ -274,8 +274,8 @@ Hasil audit `main` (commit `e2d6d36`, Senin 30 Nov 2026, sebelum gladi). Pemerik
 | FR-51 | Must | Selesai | Penerima N1–N4 dan N6 dihitung dari `praktikanEmails` lab sesi, `src/services/push.ts` (#17) |
 | Pendaftaran tanpa kelas | Should | Selesai | `src/app/(auth)/daftar.tsx` dan `src/services/auth.ts` tidak lagi memilih kelas (#17) |
 | FR-31 | Must | Selesai | Rules dan uji emulator (#2, #4), cabang transisi dihapus (#30); 64/64 lulus saat audit. Deploy rules setelah #30 oleh PM belum dapat diverifikasi dari repo; pastikan sebelum gladi |
-| FR-12 | Must | Menunggu gladi | Alur demo 4–7 dan skenario tepi dijalankan di dua HP Android saat gladi |
-| NFR-19 | Must | Sebagian | Konsistensi UI (#26, #28, #29): tidak ada warna langsung di luar `src/theme`, tidak ada tombol di bawah 44dp, setiap daftar punya empty/loading/error state. Sisa: 20 `fontSize` angka langsung di 10 berkas dan 11 peringatan lint (bagian 15) |
+| FR-12 | Must | Selesai | Gladi 30 Nov 2026 di dua HP Android (APK preview + Expo web): Alur 4–7 dan skenario tepi lolos |
+| NFR-19 | Must | Sebagian | Konsistensi UI (#26, #28, #29, #32): tidak ada warna langsung di luar `src/theme`, tidak ada tombol di bawah 44dp, setiap daftar punya empty/loading/error state. Sisa: 12 `fontSize` angka langsung di 9 berkas (tidak punya token setara) dan 3 peringatan lint (bagian 15) |
 | NFR-20 | Must | Selesai | Repo hanya memuat `.env.example`; `.gitignore` menutup `.env*`, `server/.env*`, dan `*firebase-adminsdk*.json`; status pembayaran hanya berubah lewat webhook terverifikasi |
 | NFR-21 | Must | Selesai | `listenBillsForPraktikan` dan `listenPaymentsForPraktikan` membaca langsung dari Firestore (`src/services/denda.ts`) |
 | NFR-22 | Must | Sebagian | Idempoten terpenuhi (transaksi + deduplikasi push). Batas 5 detik tidak diukur dan bisa terlampaui karena push ditunggu sebelum membalas (`server/api/payments/notification.ts:174-215`); Midtrans mengulang notifikasi yang gagal |
@@ -440,7 +440,7 @@ Aturan v3.3 tetap berlaku. Tambahan: perubahan tipe, rules, atau kontrak oleh pr
 | P-05 | Form awal (FR-60 s.d. FR-78, link repo) | Selesai |
 | P-06 | SRS v4.0 | 27 Nov |
 | P-07 | Review/merge PR, persetujuan PR kontrak, deploy rules, menghapus cabang `TRANSISI-SPRINT4` | Sepanjang sprint |
-| P-08 | Audit `main`, gladi Alur 4–7 + skenario tepi, sign-off, SRS final (4.5), form akhir | Minggu–Senin |
+| P-08 | Audit `main`, gladi Alur 4–7 + skenario tepi, sign-off, SRS final (4.5), form akhir | Selesai 30 Nov |
 
 ### 11.3 Tahapan
 
@@ -496,12 +496,11 @@ Catatan:
 - Sisa daftar transisi (kontrak §8): butir rules 1–4 dan butir klien 5–7 selesai (PR #17, #30); butir 8–10 menjadi backlog pasca-sprint (tipe `Lab` Sprint 4 masih opsional, koleksi `kelasPraktikum` dan layar kelola kelas Sprint 2, seed lama).
 - Temuan audit akhir `main` (30 Nov 2026) yang tidak diperbaiki karena code freeze:
   - `console.error` di `server/lib/http.ts:41` dan `server/scripts/seed-sprint4.ts:229` (melanggar butir DoD §13; ganti `console.warn` atau jadikan pengecualian tertulis).
-  - 20 nilai `fontSize` angka langsung di 10 berkas (`(auth)/login`, `(auth)/daftar`, tab praktikan `jadwal`/`profil`/`riwayat`, `praktikan/izin/[id]`, `praktikan/sesi/[id]`, `LabMap`, `LabMap.web`, `LabMarker`); sebaiknya memakai token `typography` (NFR-19).
-  - 11 peringatan lint (variabel tak terpakai, `setState` di dalam effect pada `asisten/izin/[id]`, `asisten/sesi/[id]`, `useSyncRetry`, direktif eslint tak terpakai).
+  - 12 nilai `fontSize` angka langsung di 9 berkas (`(auth)/login`, `(auth)/daftar`, tab praktikan `jadwal`/`profil`/`riwayat`, `LabMap`, `LabMap.web`, `LabMarker`, `PraktikanTabBar`) yang tidak punya token `typography` bernilai sama (#32 sudah mengganti yang punya); tambahkan token lalu ganti (NFR-19).
+  - 3 peringatan lint (`react-hooks/set-state-in-effect`: `setState` di dalam effect pada `asisten/izin/[id]`, `asisten/sesi/[id]`, `useSyncRetry`).
   - Menu "Kelola kelas" Asprak (`src/app/asisten/index.tsx:206`, `src/app/asisten/kelas/**`) dan pilihan `kelas` di form sesi masih ada; layar masih menampilkan `session.kelas` (`PresensiSheet.tsx:34`, `RiwayatItem.tsx:23`).
   - Webhook `payments/notification` menunggu pengiriman push (batas 5 detik per permintaan) sebelum membalas, sehingga NFR-22 bisa terlampaui bila Expo Push lambat.
   - Larangan menghapus lab yang masih dipakai sesi belum Ditutup hanya dicek di service (`src/services/labs.ts:376`), tidak di rules.
-  - Dua pesan belum persis §4.3: layar review CSV menampilkan "Baris ke-{n}" dengan alasan per kolom (bukan satu kalimat "Baris {n}: {kolom} {alasan}."), dan penolakan pindah anggota memakai "Email sudah terdaftar di lab ini." (`AnggotaLabScreen.tsx:330`).
   - Data produksi yang perlu dirapikan Aslab sebelum gladi: sesi lama tanpa `labId` atau dengan `labId` yang tidak ada, dan praktikan yang terdaftar di dua lab pada mata kuliah yang sama (melanggar aturan §4.2).
 - Backlog baru: verifikasi email akun (6.4), pemindahan project Expo ke Organization agar PM dapat melihat/membuat build, pensiun `kelasPraktikum` dan seed lama, uji otomatis endpoint server, ekspor laporan keuangan Aslab.
 
