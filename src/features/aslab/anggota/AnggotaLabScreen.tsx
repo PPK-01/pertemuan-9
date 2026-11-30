@@ -327,7 +327,7 @@ export default function AnggotaLabScreen({ labId }: { labId: string }) {
     const targetEmails =
       item.kind === 'praktikan' ? target.praktikanEmails ?? [] : target.asprakEmails ?? [];
     if (targetEmails.some((itemEmail) => normalizeEmail(itemEmail) === item.email)) {
-      return 'Email sudah terdaftar di lab ini.';
+      return `Email ini sudah terdaftar di lab ${target.nama}.`;
     }
     if (targetEmails.length >= BULK_MAX_MEMBERS_PER_LAB) {
       return `Lab sudah penuh (maksimal ${BULK_MAX_MEMBERS_PER_LAB} anggota).`;

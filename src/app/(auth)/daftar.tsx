@@ -358,12 +358,12 @@ const styles = StyleSheet.create({
   },
   footerText: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.textMuted,
   },
   linkText: {
     ...typography.body,
-    fontSize: 14,
+    fontSize: typography.label.fontSize,
     color: colors.primary,
     fontWeight: '700',
     textDecorationLine: 'underline',

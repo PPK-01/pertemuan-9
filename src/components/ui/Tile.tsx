@@ -13,9 +13,7 @@ export type TileProps = {
   onPress: () => void;
 };
 
-// Ukuran tanpa padanan token: lebar minimum agar empat ubin muat di 360dp, garis tepi sama
-// dengan Card, dan ikon status yang digambar dari View di dalam kotak ICON_BOX_SIZE.
-const TILE_MIN_WIDTH = 70;
+// Ukuran tanpa padanan token: garis tepi sama dengan Card, dan ikon status yang digambar dari View di dalam kotak ICON_BOX_SIZE.
 const BORDER_WIDTH = 1;
 const ICON_BOX_SIZE = 24;
 const ICON_STROKE = 1.5;

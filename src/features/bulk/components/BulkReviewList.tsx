@@ -62,6 +62,7 @@ export function BulkReviewList<T>(props: BulkReviewProps<T>) {
   }
 
   function renderItem({ item }: { item: BulkRow<T> }) {
+    const rowError = (message: string) => `Baris ${item.rowNumber}: ${message}`;
     const statusColor = STATUS_COLOR[item.status];
     const isEditing = editingRowNumber === item.rowNumber;
     const draft = drafts[item.rowNumber];
@@ -94,12 +95,12 @@ export function BulkReviewList<T>(props: BulkReviewProps<T>) {
                       [item.rowNumber]: { ...(prev[item.rowNumber] ?? {}), [column.key]: text },
                     }));
                   }}
-                  error={error}
+                  error={error ? rowError(error) : error}
                 />
               ) : (
                 <Text style={styles.fieldValue}>{value || '—'}</Text>
               )}
-              {error && !(isEditing && draft) ? <Text style={styles.error}>{error}</Text> : null}
+              {error && !(isEditing && draft) ? <Text style={styles.error}>{rowError(error)}</Text> : null}
             </View>
           );
         })}
