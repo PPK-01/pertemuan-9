@@ -277,12 +277,12 @@ Rules lengkap: `firestore.rules`. Query praktikan untuk sesi memakai `where('lab
 
 ### 6.3 Pengujian Rules
 
-Rules diuji di Firestore Emulator dengan **56 kasus** (`scripts/rules-test/rules.test.js`, semua lulus pada PR #2), termasuk praktikan tanpa kelas, jalur kelas lama, query list per `labId`, tulis lab oleh Aslab/Asprak, dan larangan tulis `bills`/`payments`. Setiap PR yang mengubah rules wajib menjalankan ulang uji ini.
+Rules diuji di Firestore Emulator dengan **64 kasus** (`scripts/rules-test/rules.test.js`, semua lulus), termasuk praktikan tanpa kelas, penolakan jalur kelas lama dan sesi tanpa `labId`, query list per `labId`, tulis lab oleh Aslab/Asprak, dan larangan tulis `bills`/`payments`. Setiap PR yang mengubah rules wajib menjalankan ulang uji ini.
 
 ### 6.4 Risiko Sisa yang Diterima (tambahan)
 
 - **Keanggotaan berbasis email tanpa verifikasi email.** Karena akun tidak wajib ada saat dimasukkan ke lab, orang lain dapat mendaftar lebih dulu memakai email praktikan yang belum terdaftar dan otomatis menjadi anggota lab. Penangkal penuh (`email_verified`) membutuhkan alur verifikasi email dan masuk backlog.
-- **Masa transisi rules.** Selama cabang `TRANSISI-SPRINT4` ada, praktikan juga dapat mengakses sesi lewat kesamaan `kelas`; memindahkan praktikan antar lab belum mencabut akses jalur lama. Cabang dihapus sebelum gladi (kontrak §8).
+- **Masa transisi rules (sudah berakhir).** Cabang `TRANSISI-SPRINT4` sudah dihapus dari rules: akses praktikan ke sesi, presensi, dan izin kini hanya lewat keanggotaan lab, sehingga memindahkan praktikan antar lab langsung mencabut aksesnya. Sesi tanpa `labId` tidak lagi bisa diubah atau dihapus klien (kontrak §8).
 - **Semua Asprak terdaftar di semua lab** hasil migrasi seed; distribusi dirapikan Aslab lewat fitur FR-65/FR-68.
 - **Vercel Hobby** hanya untuk pemakaian non-komersial; sesuai untuk praktikum dengan Midtrans Sandbox.
 - **Pembuatan denda bergantung pada aplikasi Asprak** yang memanggil endpoint setelah menutup sesi; bila gagal, denda dibuat ulang manual (3.3). Penutupan sesi lewat Firebase Console tidak memicu denda.

@@ -98,8 +98,8 @@ service cloud.firestore {
     match /sessions/{sid} {
       allow read: if isAsisten() || isAslab()
         || (isPraktikan()
-            && (resource.data.kelas == me().kelas                 // TRANSISI-SPRINT4: hapus setelah query praktikan pindah ke keanggotaan lab
-                || isPraktikanOfLab(resource.data.labId)));
+            && ('labId' in resource.data)
+            && isPraktikanOfLab(resource.data.labId));
       // Asisten hanya menulis sesi di lab tempat emailnya ada di asprakEmails.
       allow create: if isAsisten() && isAsprakOfLab(request.resource.data.labId)
         && request.resource.data.status == 'scheduled'
@@ -107,9 +107,8 @@ service cloud.firestore {
         && request.resource.data.startAt < request.resource.data.endAt
         && exists(/databases/$(db)/documents/labs/$(request.resource.data.labId));
       allow update: if isAsisten()
-        // TRANSISI-SPRINT4: sesi Sprint 2 tanpa labId lolos cek lab; hapus cabang ini setelah semua sesi punya labId
-        && (!('labId' in resource.data) || isAsprakOfLab(resource.data.labId))
-        && (!('labId' in request.resource.data) || isAsprakOfLab(request.resource.data.labId))
+        && ('labId' in resource.data) && isAsprakOfLab(resource.data.labId)
+        && ('labId' in request.resource.data) && isAsprakOfLab(request.resource.data.labId)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.startAt < request.resource.data.endAt
         && ((resource.data.status == 'scheduled' && request.resource.data.status == 'scheduled')
@@ -118,8 +117,7 @@ service cloud.firestore {
             || (resource.data.status == 'scheduled' && request.resource.data.status == 'open')
             || (resource.data.status == 'open' && request.resource.data.status == 'closed'));
       allow delete: if isAsisten() && resource.data.status == 'scheduled'
-        // TRANSISI-SPRINT4: sesi tanpa labId (Sprint 2) tetap boleh dihapus asisten
-        && (!('labId' in resource.data) || isAsprakOfLab(resource.data.labId));
+        && ('labId' in resource.data) && isAsprakOfLab(resource.data.labId);
       
       match /private/{d} { 
         allow read, write: if isAsisten(); 
@@ -129,15 +127,12 @@ service cloud.firestore {
     match /attendances/{aid} {
       allow read: if isAsisten() || isAslab() || (signedIn() && resource.data.userId == uid());
       allow create: if isPraktikan()
-        && request.resource.data.keys().hasOnly(['sessionId','userId','kelas','code','timestamp','labId','lokasi'])
+        && request.resource.data.keys().hasOnly(['sessionId','userId','code','timestamp','labId','lokasi'])
         && aid == request.resource.data.sessionId + '_' + uid()
         && request.resource.data.userId == uid()
-        // kelas tidak lagi wajib; bila dikirim (klien lama) harus sama dengan kelas user. TRANSISI-SPRINT4: hapus setelah klien tidak mengirim kelas
-        && (!('kelas' in request.resource.data) || request.resource.data.kelas == me().kelas)
         && request.resource.data.timestamp == request.time
         && sessionOf(request.resource.data.sessionId).status == 'open'
-        && (sessionOf(request.resource.data.sessionId).kelas == me().kelas   // TRANSISI-SPRINT4: hapus setelah query praktikan pindah ke keanggotaan lab
-            || isPraktikanOfLab(sessionOf(request.resource.data.sessionId).labId))
+        && isPraktikanOfLab(sessionOf(request.resource.data.sessionId).labId)
         && request.resource.data.code ==
            get(/databases/$(db)/documents/sessions/$(request.resource.data.sessionId)/private/code).data.code
         && !(exists(/databases/$(db)/documents/izin/$(aid))
@@ -158,17 +153,14 @@ service cloud.firestore {
     match /izin/{iid} {
       allow read: if isAsisten() || isAslab() || (signedIn() && resource.data.userId == uid());
       allow create: if isPraktikan()
-        && request.resource.data.keys().hasOnly(['sessionId','userId','userName','kelas','alasan','status','createdAt','updatedAt'])
+        && request.resource.data.keys().hasOnly(['sessionId','userId','userName','alasan','status','createdAt','updatedAt'])
         && iid == request.resource.data.sessionId + '_' + uid()
         && request.resource.data.userId == uid()
-        // kelas tidak lagi wajib; bila dikirim harus sama dengan kelas user. TRANSISI-SPRINT4: hapus setelah klien tidak mengirim kelas
-        && (!('kelas' in request.resource.data) || request.resource.data.kelas == me().kelas)
         && request.resource.data.status == 'pending_ai'
         && request.resource.data.alasan is string
         && request.resource.data.alasan.size() >= 10 && request.resource.data.alasan.size() <= 500
         && sessionOf(request.resource.data.sessionId).status in ['scheduled', 'open']
-        && (sessionOf(request.resource.data.sessionId).kelas == me().kelas   // TRANSISI-SPRINT4: hapus setelah query praktikan pindah ke keanggotaan lab
-            || isPraktikanOfLab(sessionOf(request.resource.data.sessionId).labId))
+        && isPraktikanOfLab(sessionOf(request.resource.data.sessionId).labId)
         && !exists(/databases/$(db)/documents/attendances/$(iid));
       allow update: if (isAsisten() || resource.data.userId == uid())
         && resource.data.status in ['pending_ai', 'pending_review']
