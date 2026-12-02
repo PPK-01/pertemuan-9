@@ -1,6 +1,7 @@
 import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 
 /**
  * Init Admin SDK sekali per instance function. Kredensial dari env FIREBASE_SERVICE_ACCOUNT_BASE64
@@ -30,4 +31,8 @@ export function getDb(): Firestore {
 
 export function getAdminAuth(): Auth {
   return getAuth(getAdminApp());
+}
+
+export function getAdminMessaging(): Messaging {
+  return getMessaging(getAdminApp());
 }

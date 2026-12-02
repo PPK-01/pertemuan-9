@@ -3,6 +3,7 @@ import { normalizeEmail } from '@/constants/denda';
 import type { Izin, Lab, NotifPayload, Session, User } from '@/types';
 import { formatDate, formatTime } from '@/utils/time';
 import { extractBarkKeyFromToken, isBarkDeviceToken, sendBarkNotification } from './bark';
+import { postAuthedApi } from './denda';
 import { devWarn } from './devLog';
 import { db, isFirebaseReady } from './firebase';
 import { getDeviceTokensForUser } from './notifications';
@@ -54,6 +55,10 @@ export function formatSessionSchedule(startAt: string): string {
   return `${dayAndDate}, ${timeStr}`;
 }
 
+function isExpoPushToken(token: string): boolean {
+  return token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken[');
+}
+
 /**
  * Mengirim pesan push notification ke Expo Push API dalam batch maksimal 100 pesan
  * serta meneruskan token Bark (`bark:<key>`) melalui Bark APNs Relay untuk iOS LiveContainer.
@@ -65,7 +70,7 @@ export async function sendPush(messages: PushMessage[]): Promise<string[]> {
   }
 
   const barkMessages = messages.filter((m) => isBarkDeviceToken(m.to));
-  const expoMessages = messages.filter((m) => !isBarkDeviceToken(m.to));
+  const expoMessages = messages.filter((m) => isExpoPushToken(m.to));
 
   // Paralel: Bark yang lambat atau gagal tidak boleh menunda notifikasi Expo (Android).
   const results = await Promise.allSettled([
@@ -159,58 +164,14 @@ export async function sendTestAndroidPush(
   if (!token) {
     return { ok: false, message: 'Token perangkat Android belum tersedia.' };
   }
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10000);
-  try {
-    const response = await fetch(EXPO_PUSH_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'Accept-Encoding': 'gzip, deflate',
-      },
-      body: JSON.stringify([
-        {
-          to: token,
-          title: 'Tes Notifikasi Rawuh',
-          body: 'Notifikasi Android berhasil terhubung.',
-          sound: 'default',
-          channelId: 'default',
-          priority: 'high',
-        },
-      ]),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        message: `Expo Push API error (${response.status}).`,
-      };
-    }
-
-    const resData = (await response.json()) as {
-      data?: {
-        status?: 'ok' | 'error';
-        message?: string;
-        details?: { error?: string };
-      }[];
-    };
-    const ticket = Array.isArray(resData?.data) ? resData.data[0] : undefined;
-    if (ticket?.status === 'error') {
-      const detail = ticket.details?.error || ticket.message || 'Gagal mengirim notifikasi.';
-      return { ok: false, message: `Expo Push gagal: ${detail}` };
-    }
-    return {
-      ok: true,
-      message: 'Notifikasi uji terkirim! Periksa panel notifikasi Android kamu.',
-    };
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : 'Gagal menghubungi Expo Push Service.';
-    return { ok: false, message: reason };
-  } finally {
-    clearTimeout(timeoutId);
+  const res = await postAuthedApi<{ ok: boolean; message: string }>('/api/push/send', {
+    mode: 'test',
+    token,
+  });
+  if (!res.ok) {
+    return { ok: false, message: res.message };
   }
+  return res.data;
 }
 
 /**
@@ -227,6 +188,19 @@ export async function sendNotificationToUsers(
   }
 
   try {
+    if (isFirebaseReady) {
+      const apiRes = await postAuthedApi<{ ok: true }>('/api/push/send', {
+        mode: 'notify',
+        uids,
+        title,
+        body,
+        data,
+      });
+      if (apiRes.ok) {
+        return [];
+      }
+    }
+
     const tokenPromises = uids.map((uid) => getDeviceTokensForUser(uid));
     const tokenLists = await Promise.all(tokenPromises);
     const allTokens = Array.from(new Set(tokenLists.flat()));
