@@ -142,21 +142,22 @@ async function sendExpoChunk(
   return invalid;
 }
 
-async function sendFcmGroup(entries: QueuedFcmMessage[]): Promise<DeviceTokenRecord[]> {
-  if (entries.length === 0) return [];
-  const invalid: DeviceTokenRecord[] = [];
+export async function sendFcmTokens(
+  tokens: string[],
+  title: string,
+  body: string,
+  data: ServerNotifPayload,
+): Promise<string[]> {
+  if (tokens.length === 0) return [];
+  const invalidTokens: string[] = [];
   const messaging = getAdminMessaging();
 
-  for (let i = 0; i < entries.length; i += MAX_FCM_BATCH_SIZE) {
-    const chunk = entries.slice(i, i + MAX_FCM_BATCH_SIZE);
-    const first = chunk[0]!;
+  for (let i = 0; i < tokens.length; i += MAX_FCM_BATCH_SIZE) {
+    const chunk = tokens.slice(i, i + MAX_FCM_BATCH_SIZE);
     const message: MulticastMessage = {
-      tokens: chunk.map((entry) => entry.record.token),
-      notification: {
-        title: first.title,
-        body: first.body,
-      },
-      data: toFcmDataPayload(first.data),
+      tokens: chunk,
+      notification: { title, body },
+      data: toFcmDataPayload(data),
       android: {
         priority: 'high',
         notification: {
@@ -165,7 +166,6 @@ async function sendFcmGroup(entries: QueuedFcmMessage[]): Promise<DeviceTokenRec
         },
       },
     };
-
     try {
       const batchRes = await messaging.sendEachForMulticast(message);
       batchRes.responses.forEach((resp, idx) => {
@@ -175,8 +175,8 @@ async function sendFcmGroup(entries: QueuedFcmMessage[]): Promise<DeviceTokenRec
             code === 'messaging/registration-token-not-registered' ||
             code === 'messaging/invalid-registration-token'
           ) {
-            const rec = chunk[idx]?.record;
-            if (rec) invalid.push(rec);
+            const tok = chunk[idx];
+            if (tok) invalidTokens.push(tok);
           }
         }
       });
@@ -184,8 +184,21 @@ async function sendFcmGroup(entries: QueuedFcmMessage[]): Promise<DeviceTokenRec
       // Kegagalan push tidak boleh menggagalkan aksi bisnis.
     }
   }
+  return invalidTokens;
+}
 
-  return invalid;
+async function sendFcmGroup(entries: QueuedFcmMessage[]): Promise<DeviceTokenRecord[]> {
+  if (entries.length === 0) return [];
+  const first = entries[0]!;
+  const invalidSet = new Set(
+    await sendFcmTokens(
+      entries.map((entry) => entry.record.token),
+      first.title,
+      first.body,
+      first.data,
+    ),
+  );
+  return entries.filter((entry) => invalidSet.has(entry.record.token)).map((entry) => entry.record);
 }
 
 async function sendBarkMessage(entry: QueuedBarkMessage): Promise<DeviceTokenRecord | null> {

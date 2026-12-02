@@ -176,6 +176,8 @@ export async function sendTestAndroidPush(
 
 /**
  * Mengirim notifikasi push ke daftar pengguna berdasarkan UID mereka.
+ * - iOS (Bark) & ExpoPushToken tetap dikirim via sendPush (tidak diubah).
+ * - Token FCM native Android dikirim resmi lewat endpoint /api/push/send (Firebase Admin FCM).
  */
 export async function sendNotificationToUsers(
   uids: string[],
@@ -188,19 +190,6 @@ export async function sendNotificationToUsers(
   }
 
   try {
-    if (isFirebaseReady) {
-      const apiRes = await postAuthedApi<{ ok: true }>('/api/push/send', {
-        mode: 'notify',
-        uids,
-        title,
-        body,
-        data,
-      });
-      if (apiRes.ok) {
-        return [];
-      }
-    }
-
     const tokenPromises = uids.map((uid) => getDeviceTokensForUser(uid));
     const tokenLists = await Promise.all(tokenPromises);
     const allTokens = Array.from(new Set(tokenLists.flat()));
@@ -209,7 +198,10 @@ export async function sendNotificationToUsers(
       return [];
     }
 
-    const messages: PushMessage[] = allTokens.map((to) => ({
+    const directTokens = allTokens.filter((to) => isBarkDeviceToken(to) || isExpoPushToken(to));
+    const fcmTokens = allTokens.filter((to) => !isBarkDeviceToken(to) && !isExpoPushToken(to));
+
+    const directMessages: PushMessage[] = directTokens.map((to) => ({
       to,
       title,
       body,
@@ -219,7 +211,27 @@ export async function sendNotificationToUsers(
       priority: 'high',
     }));
 
-    return await sendPush(messages);
+    const [directRes, fcmRes] = await Promise.allSettled([
+      directMessages.length > 0 ? sendPush(directMessages) : Promise.resolve([] as string[]),
+      fcmTokens.length > 0 && isFirebaseReady
+        ? postAuthedApi<{ ok: true; invalidTokens?: string[] }>('/api/push/send', {
+            mode: 'fcm',
+            tokens: fcmTokens,
+            title,
+            body,
+            data,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const rejected: string[] = [];
+    if (directRes.status === 'fulfilled') {
+      rejected.push(...directRes.value);
+    }
+    if (fcmRes.status === 'fulfilled' && fcmRes.value && fcmRes.value.ok && Array.isArray(fcmRes.value.data.invalidTokens)) {
+      rejected.push(...fcmRes.value.data.invalidTokens);
+    }
+    return rejected;
   } catch (err) {
     devWarn('push-sendNotificationToUsers', err);
     return [];

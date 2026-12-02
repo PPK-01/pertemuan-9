@@ -3,8 +3,8 @@ import { requireUser } from '../../lib/auth';
 import { getDb } from '../../lib/firebaseAdmin';
 import { ApiHttpError, allowMethod, isNonEmptyString, sendCaught } from '../../lib/http';
 import {
+  sendFcmTokens,
   sendTestFcmNotification,
-  sendUserNotifications,
   type ServerNotifPayload,
 } from '../../lib/push';
 
@@ -31,9 +31,9 @@ function parseNotifPayload(raw: unknown): ServerNotifPayload | null {
 }
 
 /**
- * POST /api/push/send
- * - mode: 'test' -> mengirim uji push FCM langsung ke token milik user login.
- * - mode: 'notify' -> mengirim push (FCM Android, Expo, Bark iOS) dari asisten/aslab ke daftar uids.
+ * POST /api/push/send (khusus Android FCM; iOS Bark tetap memakai jalur existing)
+ * - mode: 'test' -> mengirim uji push FCM ke token milik user login.
+ * - mode: 'fcm'  -> mengirim push FCM dari asisten/aslab ke daftar token FCM Android.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (!allowMethod(req, res, 'POST')) return;
@@ -60,33 +60,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    if (body.mode === 'notify') {
+    if (body.mode === 'fcm') {
       if (user.role !== 'asisten' && user.role !== 'aslab') {
         throw new ApiHttpError('FORBIDDEN', 'Hanya asisten atau aslab yang dapat mengirim notifikasi.');
       }
-      const uids = Array.isArray(body.uids)
-        ? body.uids.filter((u): u is string => isNonEmptyString(u))
+      const tokens = Array.isArray(body.tokens)
+        ? body.tokens.filter((t): t is string => isNonEmptyString(t))
         : [];
       const payload = parseNotifPayload(body.data);
       if (
-        uids.length === 0 ||
-        uids.length > 500 ||
+        tokens.length === 0 ||
+        tokens.length > 500 ||
         !isNonEmptyString(body.title) ||
         !isNonEmptyString(body.body) ||
         !payload
       ) {
-        throw new ApiHttpError('INVALID_INPUT', 'Payload notifikasi tidak valid.');
+        throw new ApiHttpError('INVALID_INPUT', 'Payload notifikasi FCM tidak valid.');
       }
 
-      await sendUserNotifications(
-        uids.map((uid) => ({
-          uid,
-          title: (body.title as string).trim(),
-          body: (body.body as string).trim(),
-          data: payload,
-        })),
+      const invalidTokens = await sendFcmTokens(
+        tokens,
+        (body.title as string).trim(),
+        (body.body as string).trim(),
+        payload,
       );
-      res.status(200).json({ ok: true });
+      res.status(200).json({ ok: true, invalidTokens });
       return;
     }
 

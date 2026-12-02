@@ -477,7 +477,7 @@ export function extractNotifPayload(rawData: unknown): NotifPayload | null {
   const d = data as Record<string, unknown>;
 
   // Bila data terbungkus di dalam properti data atau body (format FCM Expo Notifications)
-  let nested: unknown = d.data ?? d.body;
+  let nested: unknown = d.data ?? (d.type === undefined ? d.body : undefined);
   if (typeof nested === 'string') {
     try {
       nested = JSON.parse(nested);
