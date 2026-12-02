@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { AppBar } from '@/components/ui/AppBar';
 import { Banner } from '@/components/ui/Banner';
@@ -119,16 +119,29 @@ export default function PraktikanDetailTagihanScreen() {
       const res = await createPayment(bill.id);
       if (!res.ok) {
         const message =
-          res.code === 'CONFLICT'
-            ? res.message
-            : 'Pembayaran belum bisa dimulai. Periksa koneksi lalu coba lagi.';
+          res.message || 'Pembayaran belum bisa dimulai. Periksa koneksi lalu coba lagi.';
         setPaymentError((prev) => ({ id: (prev?.id ?? 0) + 1, message }));
         return;
       }
 
+      let opened = false;
       try {
-        await WebBrowser.openBrowserAsync(res.data.redirectUrl);
+        const result = await WebBrowser.openBrowserAsync(res.data.redirectUrl);
+        opened = result.type !== 'locked';
       } catch {
+        opened = false;
+      }
+
+      if (!opened) {
+        try {
+          await Linking.openURL(res.data.redirectUrl);
+          opened = true;
+        } catch {
+          opened = false;
+        }
+      }
+
+      if (!opened) {
         setPaymentError((prev) => ({
           id: (prev?.id ?? 0) + 1,
           message: 'Halaman pembayaran gagal dibuka. Silakan coba lagi.',
