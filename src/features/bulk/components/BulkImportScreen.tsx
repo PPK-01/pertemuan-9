@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/LoadingState';
@@ -42,6 +43,7 @@ export default function BulkImportScreen<K extends BulkKind>(props: BulkImportSc
   const [phase, setPhase] = useState<'form' | 'review'>('form');
   const [rows, setRows] = useState<BulkRow<Values>[]>([]);
   const [status, setStatus] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const columns = BULK_COLUMNS_BY_KIND[kind] as unknown as BulkColumn<Values>[];
@@ -49,15 +51,24 @@ export default function BulkImportScreen<K extends BulkKind>(props: BulkImportSc
 
   const revalidate = (next: BulkRow<Values>[]) => validateBulkRows(kind, next, context);
 
+  const notifyError = (heading: string, message: string) => {
+    setErrorMessage(message);
+    if (Platform.OS !== 'web') {
+      Alert.alert(heading, message);
+    }
+  };
+
   const downloadTemplate = async () => {
+    setErrorMessage(null);
     try {
       await shareTemplate(kind);
     } catch {
-      Alert.alert('Gagal', 'Tidak dapat membagikan template.');
+      notifyError('Gagal', 'Tidak dapat membagikan template.');
     }
   };
 
   const importCsv = async () => {
+    setErrorMessage(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'],
@@ -66,15 +77,30 @@ export default function BulkImportScreen<K extends BulkKind>(props: BulkImportSc
       if (result.canceled) return;
       setLoading(true);
       setStatus('Membaca file …');
-      const content = await FileSystem.readAsStringAsync(result.assets[0].uri, {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
+
+      const asset = result.assets[0];
+      let content = '';
+      if (Platform.OS === 'web') {
+        if (asset.file) {
+          content = await asset.file.text();
+        } else {
+          const response = await fetch(asset.uri);
+          content = await response.text();
+        }
+      } else {
+        content = await FileSystem.readAsStringAsync(asset.uri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      }
 
       setStatus('Mengurai CSV …');
       const parsed = parseBulkCsv(content, kind);
       if (!parsed.ok) {
         setStatus('');
-        Alert.alert(parsed.code === 'HEADER_MISMATCH' ? 'Format tidak sesuai' : 'Batas baris', parsed.message);
+        notifyError(
+          parsed.code === 'HEADER_MISMATCH' ? 'Format tidak sesuai' : 'Batas baris',
+          parsed.message,
+        );
         return;
       }
       setRows(revalidate(parsed.rows));
@@ -82,7 +108,7 @@ export default function BulkImportScreen<K extends BulkKind>(props: BulkImportSc
       setPhase('review');
     } catch {
       setStatus('');
-      Alert.alert('Gagal', 'Gagal memproses file CSV.');
+      notifyError('Gagal', 'Gagal memproses file CSV.');
     } finally {
       setLoading(false);
     }
@@ -150,6 +176,11 @@ export default function BulkImportScreen<K extends BulkKind>(props: BulkImportSc
         <Button label="Unduh Template CSV" onPress={() => void downloadTemplate()} variant="secondary" />
         <Button label="Pilih CSV" onPress={() => void importCsv()} loading={loading} disabled={loading} />
       </View>
+      {errorMessage ? (
+        <View style={styles.errorBanner}>
+          <Banner tone="danger" message={errorMessage} />
+        </View>
+      ) : null}
       {loading ? <LoadingState label={status} /> : null}
       {!loading && status !== '' ? <Text style={styles.status}>{status}</Text> : null}
       {!loading ? (
@@ -167,5 +198,6 @@ const styles = StyleSheet.create({
   title: { ...typography.heading, color: colors.text },
   subtitle: { ...typography.caption, color: colors.textMuted },
   actions: { gap: spacing.sm, marginTop: spacing.md },
+  errorBanner: { marginTop: spacing.md },
   status: { ...typography.caption, color: colors.textMuted, textAlign: 'center', marginTop: spacing.sm },
 });
