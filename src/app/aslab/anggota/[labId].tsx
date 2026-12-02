@@ -11,9 +11,17 @@ import AnggotaLabScreen from '@/features/aslab/anggota/AnggotaLabScreen';
 export default function AslabAnggotaScreen() {
   const { labId, labNama } = useLocalSearchParams<{ labId: string; labNama?: string }>();
 
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/aslab');
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <AppBar subtitle={labNama ?? 'Anggota lab'} canGoBack onGoBack={() => router.back()} />
+      <AppBar subtitle={labNama ?? 'Anggota lab'} canGoBack onGoBack={goBack} />
       <AnggotaLabScreen labId={labId ?? ''} />
     </View>
   );

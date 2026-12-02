@@ -3,6 +3,7 @@ import { normalizeEmail } from '@/constants/denda';
 import type { Izin, Lab, NotifPayload, Session, User } from '@/types';
 import { formatDate, formatTime } from '@/utils/time';
 import { extractBarkKeyFromToken, isBarkDeviceToken, sendBarkNotification } from './bark';
+import { postAuthedApi } from './denda';
 import { devWarn } from './devLog';
 import { db, isFirebaseReady } from './firebase';
 import { getDeviceTokensForUser } from './notifications';
@@ -14,6 +15,7 @@ export type PushMessage = {
   data?: NotifPayload;
   sound?: 'default' | null;
   channelId?: string;
+  priority?: 'default' | 'normal' | 'high';
 };
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -53,6 +55,10 @@ export function formatSessionSchedule(startAt: string): string {
   return `${dayAndDate}, ${timeStr}`;
 }
 
+function isExpoPushToken(token: string): boolean {
+  return token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken[');
+}
+
 /**
  * Mengirim pesan push notification ke Expo Push API dalam batch maksimal 100 pesan
  * serta meneruskan token Bark (`bark:<key>`) melalui Bark APNs Relay untuk iOS LiveContainer.
@@ -64,7 +70,7 @@ export async function sendPush(messages: PushMessage[]): Promise<string[]> {
   }
 
   const barkMessages = messages.filter((m) => isBarkDeviceToken(m.to));
-  const expoMessages = messages.filter((m) => !isBarkDeviceToken(m.to));
+  const expoMessages = messages.filter((m) => isExpoPushToken(m.to));
 
   // Paralel: Bark yang lambat atau gagal tidak boleh menunda notifikasi Expo (Android).
   const results = await Promise.allSettled([
@@ -152,8 +158,26 @@ async function sendExpoMessages(expoMessages: PushMessage[]): Promise<string[]> 
   return rejectedTokens;
 }
 
+export async function sendTestAndroidPush(
+  token: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!token) {
+    return { ok: false, message: 'Token perangkat Android belum tersedia.' };
+  }
+  const res = await postAuthedApi<{ ok: boolean; message: string }>('/api/push/send', {
+    mode: 'test',
+    token,
+  });
+  if (!res.ok) {
+    return { ok: false, message: res.message };
+  }
+  return res.data;
+}
+
 /**
  * Mengirim notifikasi push ke daftar pengguna berdasarkan UID mereka.
+ * - iOS (Bark) & ExpoPushToken tetap dikirim via sendPush (tidak diubah).
+ * - Token FCM native Android dikirim resmi lewat endpoint /api/push/send (Firebase Admin FCM).
  */
 export async function sendNotificationToUsers(
   uids: string[],
@@ -174,16 +198,40 @@ export async function sendNotificationToUsers(
       return [];
     }
 
-    const messages: PushMessage[] = allTokens.map((to) => ({
+    const directTokens = allTokens.filter((to) => isBarkDeviceToken(to) || isExpoPushToken(to));
+    const fcmTokens = allTokens.filter((to) => !isBarkDeviceToken(to) && !isExpoPushToken(to));
+
+    const directMessages: PushMessage[] = directTokens.map((to) => ({
       to,
       title,
       body,
       data,
       sound: 'default',
       channelId: 'default',
+      priority: 'high',
     }));
 
-    return await sendPush(messages);
+    const [directRes, fcmRes] = await Promise.allSettled([
+      directMessages.length > 0 ? sendPush(directMessages) : Promise.resolve([] as string[]),
+      fcmTokens.length > 0 && isFirebaseReady
+        ? postAuthedApi<{ ok: true; invalidTokens?: string[] }>('/api/push/send', {
+            mode: 'fcm',
+            tokens: fcmTokens,
+            title,
+            body,
+            data,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const rejected: string[] = [];
+    if (directRes.status === 'fulfilled') {
+      rejected.push(...directRes.value);
+    }
+    if (fcmRes.status === 'fulfilled' && fcmRes.value && fcmRes.value.ok && Array.isArray(fcmRes.value.data.invalidTokens)) {
+      rejected.push(...fcmRes.value.data.invalidTokens);
+    }
+    return rejected;
   } catch (err) {
     devWarn('push-sendNotificationToUsers', err);
     return [];
