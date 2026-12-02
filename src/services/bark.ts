@@ -45,9 +45,14 @@ export function extractBarkKeyFromToken(token: string): string | null {
   return key.length > 0 ? key : null;
 }
 
-export async function getSavedBarkKey(): Promise<string | null> {
+function getBarkStorageKey(uid: string): string {
+  return `${BARK_STORAGE_KEY}_${uid}`;
+}
+
+export async function getSavedBarkKey(uid: string): Promise<string | null> {
+  if (!uid) return null;
   try {
-    const val = await safeStorage.getItem(BARK_STORAGE_KEY);
+    const val = await safeStorage.getItem(getBarkStorageKey(uid));
     return val ? parseBarkKey(val) : null;
   } catch (err) {
     devWarn('bark-getSavedBarkKey', err);
@@ -55,12 +60,14 @@ export async function getSavedBarkKey(): Promise<string | null> {
   }
 }
 
-export async function saveBarkKeyLocally(barkKey: string): Promise<void> {
-  await safeStorage.setItem(BARK_STORAGE_KEY, barkKey);
+export async function saveBarkKeyLocally(uid: string, barkKey: string): Promise<void> {
+  if (!uid) return;
+  await safeStorage.setItem(getBarkStorageKey(uid), barkKey);
 }
 
-export async function clearBarkKeyLocally(): Promise<void> {
-  await safeStorage.removeItem(BARK_STORAGE_KEY);
+export async function clearBarkKeyLocally(uid: string): Promise<void> {
+  if (!uid) return;
+  await safeStorage.removeItem(getBarkStorageKey(uid));
 }
 
 /**
@@ -104,7 +111,8 @@ export async function sendBarkNotification(
         if (
           response.status === 400 ||
           errJson?.code === 400 ||
-          errJson?.message?.toLowerCase().includes('device key')
+          errJson?.message?.toLowerCase().includes('device key') ||
+          errJson?.message?.toLowerCase().includes('device token')
         ) {
           invalidDevice = true;
         }

@@ -56,15 +56,17 @@ export default function PraktikanProfilScreen() {
   } | null>(null);
 
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    if (Platform.OS !== 'ios' || !userId) return;
     let active = true;
-    getSavedBarkKey().then((key) => {
-      if (active && key) {
+    getSavedBarkKey(userId).then((key) => {
+      if (!active) return;
+      if (key) {
         setSavedBarkKey(key);
         setBarkInput(key);
-        if (userId) {
-          void saveDeviceToken(userId, toBarkDeviceToken(key));
-        }
+        void saveDeviceToken(userId, toBarkDeviceToken(key));
+      } else {
+        setSavedBarkKey(null);
+        setBarkInput('');
       }
     });
     return () => {
@@ -92,7 +94,7 @@ export default function PraktikanProfilScreen() {
     setBarkBusy(true);
     setBarkFeedback(null);
     try {
-      await saveBarkKeyLocally(parsed);
+      await saveBarkKeyLocally(userId, parsed);
       const res = await saveDeviceToken(userId, toBarkDeviceToken(parsed));
       if (!res.ok) {
         setBarkFeedback({
@@ -138,7 +140,7 @@ export default function PraktikanProfilScreen() {
     setBarkFeedback(null);
     try {
       await removeDeviceToken(userId, toBarkDeviceToken(savedBarkKey));
-      await clearBarkKeyLocally();
+      await clearBarkKeyLocally(userId);
       setSavedBarkKey(null);
       setBarkInput('');
       setBarkFeedback({

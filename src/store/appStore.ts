@@ -56,7 +56,7 @@ import {
   submitIzin as svcSubmitIzin,
 } from '@/services/izin';
 import { classifyIzin } from '@/services/ai';
-import { clearBarkKeyLocally, getSavedBarkKey, toBarkDeviceToken } from '@/services/bark';
+import { getSavedBarkKey, toBarkDeviceToken } from '@/services/bark';
 import { connectionService } from '@/services/connection';
 import { devWarn } from '@/services/devLog';
 import { isFirebaseReady } from '@/services/firebase';
@@ -371,7 +371,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
       // Hapus token perangkat saat logout (FR-50); race timeout 10 detik agar tidak hang saat offline
       let barkKey: string | null = null;
       try {
-        barkKey = Platform.OS === 'ios' ? await getSavedBarkKey() : null;
+        barkKey = Platform.OS === 'ios' ? await getSavedBarkKey(user.id) : null;
         await Promise.race([
           Promise.all([
             svcRemoveDeviceToken(user.id),
@@ -383,12 +383,6 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
         ]);
       } catch (err) {
         devWarn('logout-removeDeviceToken', err);
-      }
-      // Key Bark milik perangkat/akun ini; hapus lokal agar akun berikutnya tidak ikut mendaftarkannya
-      if (Platform.OS === 'ios') {
-        await clearBarkKeyLocally().catch((err) => {
-          devWarn('logout-clearBarkKey', err);
-        });
       }
     }
     const res = await authLogout();
@@ -719,9 +713,9 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
 
     registeringDeviceUids.add(user.id);
     try {
-      // Di iOS (LiveContainer), daftarkan Bark key terlebih dahulu agar tidak terblokir prompt/gagal APNs
+      // Di iOS (LiveContainer), daftarkan Bark key milik akun ini terlebih dahulu agar tidak terblokir prompt/gagal APNs
       if (Platform.OS === 'ios') {
-        const barkKey = await getSavedBarkKey();
+        const barkKey = await getSavedBarkKey(user.id);
         if (barkKey && get().currentUser?.id === user.id) {
           await svcSaveDeviceToken(user.id, toBarkDeviceToken(barkKey));
         }
