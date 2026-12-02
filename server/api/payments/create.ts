@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireUser } from '../../lib/auth';
@@ -25,17 +26,31 @@ function getSnapUrl(): string {
     : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
 }
 
+const MAX_ORDER_PREFIX_LENGTH = 45;
+
+function getOrderPrefix(billId: string): string {
+  if (billId.length <= MAX_ORDER_PREFIX_LENGTH) return billId;
+  const digest = createHash('sha256').update(billId).digest('hex').slice(0, 12);
+  return `${billId.slice(0, 32)}-${digest}`;
+}
+
 function nextOrderId(billId: string, existingIds: string[]): string {
-  const prefix = `${billId}-`;
+  const prefix = `${getOrderPrefix(billId)}-`;
+  const legacyPrefix = `${billId}-`;
   let maxAttempt = existingIds.length;
   for (const id of existingIds) {
-    if (!id.startsWith(prefix)) continue;
-    const suffix = Number(id.slice(prefix.length));
+    const matchedPrefix = id.startsWith(prefix)
+      ? prefix
+      : id.startsWith(legacyPrefix)
+        ? legacyPrefix
+        : null;
+    if (!matchedPrefix) continue;
+    const suffix = Number(id.slice(matchedPrefix.length));
     if (Number.isInteger(suffix) && suffix > maxAttempt) {
       maxAttempt = suffix;
     }
   }
-  return `${billId}-${maxAttempt + 1}`;
+  return `${prefix}${maxAttempt + 1}`;
 }
 
 function extractSnapToken(redirectUrl: string): string {
@@ -180,6 +195,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const snapJson = (await snapRes.json().catch(() => null)) as {
         token?: unknown;
         redirect_url?: unknown;
+        error_messages?: unknown;
       } | null;
 
       if (
@@ -189,6 +205,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         typeof snapJson?.redirect_url !== 'string' ||
         !snapJson.redirect_url
       ) {
+        console.error('[payments/create] Midtrans error', {
+          status: snapRes.status,
+          orderId,
+          errorMessages: snapJson?.error_messages,
+        });
         throw new ApiHttpError('UPSTREAM_ERROR', 'Gagal membuat transaksi di Midtrans.');
       }
 
