@@ -27,6 +27,7 @@ type ExpoPushMessage = {
   data: ServerNotifPayload;
   sound: 'default';
   channelId: 'default';
+  priority: 'high';
 };
 
 type DeviceTokenRecord = {
@@ -200,6 +201,7 @@ export async function sendUserNotifications(items: UserNotificationInput[]): Pro
               data: item.data,
               sound: 'default',
               channelId: 'default',
+              priority: 'high',
             },
             record,
           });

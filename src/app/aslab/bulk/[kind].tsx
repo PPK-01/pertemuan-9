@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, Platform, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import type { Href } from 'expo-router';
 
 import { AppBar } from '@/components/ui/AppBar';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -96,23 +97,54 @@ export default function AslabBulkImportScreen() {
     };
   }, [kind, labs, targetLab, registeredEmails]);
 
-  const finishSuccess = useCallback((message: string) => {
-    // Tombol tetap terkunci sampai layar ditutup agar tidak ada kirim ganda.
-    Alert.alert('Berhasil', message, [{ text: 'OK', onPress: () => router.back() }], {
-      cancelable: false,
-    });
+  const back = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/aslab/bulk' as Href);
+    }
   }, []);
 
-  const finishFailure = useCallback((message: string) => {
-    submitLock.current = false;
-    setSubmitting(false);
-    Alert.alert('Gagal', message);
+  const showAlert = useCallback((heading: string, message: string) => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+        window.alert(`${heading}\n\n${message}`);
+      }
+      return;
+    }
+    Alert.alert(heading, message);
   }, []);
+
+  const finishSuccess = useCallback(
+    (message: string) => {
+      // Tombol tetap terkunci sampai layar ditutup agar tidak ada kirim ganda.
+      if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+          window.alert(message);
+        }
+        back();
+        return;
+      }
+      Alert.alert('Berhasil', message, [{ text: 'OK', onPress: back }], {
+        cancelable: false,
+      });
+    },
+    [back],
+  );
+
+  const finishFailure = useCallback(
+    (message: string) => {
+      submitLock.current = false;
+      setSubmitting(false);
+      showAlert('Gagal', message);
+    },
+    [showAlert],
+  );
 
   const handleSubmitLab = async (rows: BulkRow<BulkLabValues>[]) => {
     if (submitLock.current) return;
     if (!mkId) {
-      Alert.alert('Info', 'Pilih mata kuliah terlebih dahulu.');
+      showAlert('Info', 'Pilih mata kuliah terlebih dahulu.');
       return;
     }
     submitLock.current = true;
@@ -128,12 +160,12 @@ export default function AslabBulkImportScreen() {
   const handleSubmitMember = async (rows: BulkRow<BulkPraktikanValues>[]) => {
     if (submitLock.current || (kind !== 'praktikan' && kind !== 'asprak')) return;
     if (!targetLab) {
-      Alert.alert('Info', 'Pilih lab tujuan terlebih dahulu.');
+      showAlert('Info', 'Pilih lab tujuan terlebih dahulu.');
       return;
     }
     const existingCount = (kind === 'asprak' ? targetLab.asprakEmails : targetLab.praktikanEmails)?.length ?? 0;
     if (existingCount + rows.length > BULK_MAX_MEMBERS_PER_LAB) {
-      Alert.alert(
+      showAlert(
         'Melebihi batas anggota',
         `Satu lab maksimal ${BULK_MAX_MEMBERS_PER_LAB} ${kind}. Lab ${targetLab.nama} sudah memiliki ${existingCount}; ` +
           `menambah ${rows.length} akan melebihi batas. Tolak sebagian baris lalu coba lagi.`,
@@ -149,8 +181,6 @@ export default function AslabBulkImportScreen() {
     }
     finishFailure(res.message);
   };
-
-  const back = () => router.back();
 
   function renderBody() {
     if (kind === null) {

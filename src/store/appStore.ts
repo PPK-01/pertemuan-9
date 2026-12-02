@@ -62,9 +62,11 @@ import { devWarn } from '@/services/devLog';
 import { isFirebaseReady } from '@/services/firebase';
 import { withWriteGuard } from '@/services/guard';
 import {
+  addAndroidPushTokenRefreshListener,
   addNotificationListeners,
   extractNotifPayload,
   getDeviceToken as svcGetDeviceToken,
+  getNotifPermission as svcGetNotifPermission,
   getNotifTargetRoute,
   openNotificationSettings as svcOpenNotificationSettings,
   removeDeviceToken as svcRemoveDeviceToken,
@@ -336,7 +338,40 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     const unsubscribeAuth = authObserveAuth((user) => {
       get().setCurrentUser(user);
     });
+
+    // Khusus Android: sinkronkan izin & token push saat aplikasi kembali aktif atau token FCM diperbarui.
+    let appStateSub: { remove: () => void } | null = null;
+    let unsubscribeAndroidTokenRefresh: (() => void) | null = null;
+    if (Platform.OS === 'android') {
+      const syncAndroidTokenIfGranted = async () => {
+        const activeUser = get().currentUser;
+        if (!activeUser) return;
+        const perm = await svcGetNotifPermission();
+        set({ notifPermission: perm });
+        if (perm !== 'granted') return;
+        const token = await svcGetDeviceToken();
+        if (token && get().currentUser?.id === activeUser.id) {
+          await svcSaveDeviceToken(activeUser.id, token);
+        }
+      };
+
+      appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+        if (nextState === 'active') {
+          void syncAndroidTokenIfGranted();
+        }
+      });
+
+      unsubscribeAndroidTokenRefresh = addAndroidPushTokenRefreshListener((token) => {
+        const activeUser = get().currentUser;
+        if (activeUser && token) {
+          void svcSaveDeviceToken(activeUser.id, token);
+        }
+      });
+    }
+
     return () => {
+      appStateSub?.remove();
+      unsubscribeAndroidTokenRefresh?.();
       unsubscribeAuth();
       unsubscribeStore();
     };

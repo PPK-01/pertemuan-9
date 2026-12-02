@@ -14,6 +14,7 @@ export type PushMessage = {
   data?: NotifPayload;
   sound?: 'default' | null;
   channelId?: string;
+  priority?: 'default' | 'normal' | 'high';
 };
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -152,6 +153,66 @@ async function sendExpoMessages(expoMessages: PushMessage[]): Promise<string[]> 
   return rejectedTokens;
 }
 
+export async function sendTestAndroidPush(
+  token: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!token) {
+    return { ok: false, message: 'Token perangkat Android belum tersedia.' };
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Accept-Encoding': 'gzip, deflate',
+      },
+      body: JSON.stringify([
+        {
+          to: token,
+          title: 'Tes Notifikasi Rawuh',
+          body: 'Notifikasi Android berhasil terhubung.',
+          sound: 'default',
+          channelId: 'default',
+          priority: 'high',
+        },
+      ]),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        message: `Expo Push API error (${response.status}).`,
+      };
+    }
+
+    const resData = (await response.json()) as {
+      data?: {
+        status?: 'ok' | 'error';
+        message?: string;
+        details?: { error?: string };
+      }[];
+    };
+    const ticket = Array.isArray(resData?.data) ? resData.data[0] : undefined;
+    if (ticket?.status === 'error') {
+      const detail = ticket.details?.error || ticket.message || 'Gagal mengirim notifikasi.';
+      return { ok: false, message: `Expo Push gagal: ${detail}` };
+    }
+    return {
+      ok: true,
+      message: 'Notifikasi uji terkirim! Periksa panel notifikasi Android kamu.',
+    };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Gagal menghubungi Expo Push Service.';
+    return { ok: false, message: reason };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 /**
  * Mengirim notifikasi push ke daftar pengguna berdasarkan UID mereka.
  */
@@ -181,6 +242,7 @@ export async function sendNotificationToUsers(
       data,
       sound: 'default',
       channelId: 'default',
+      priority: 'high',
     }));
 
     return await sendPush(messages);

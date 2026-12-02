@@ -18,13 +18,24 @@ import {
   sendBarkNotification,
   toBarkDeviceToken,
 } from '@/services/bark';
-import { removeDeviceToken, saveDeviceToken } from '@/services/notifications';
+import {
+  canAskNotifPermissionAgain,
+  getAndroidDeviceTokenResult,
+  getCachedDeviceToken,
+  getNotifPermission,
+  openNotificationSettings,
+  removeDeviceToken,
+  requestNotifPermission,
+  saveDeviceToken,
+} from '@/services/notifications';
+import { sendTestAndroidPush } from '@/services/push';
 import {
   useAppStore,
   useAttendanceByUser,
   useCurrentUser,
   useIzinByUser,
   useLabsForPraktikan,
+  useNotifPermission,
   useSessionsForUser,
 } from '@/store/appStore';
 import { colors } from '@/theme/colors';
@@ -55,6 +66,17 @@ export default function PraktikanProfilScreen() {
     message: string;
   } | null>(null);
 
+  const notifPermission = useNotifPermission();
+  const setNotifPermission = useAppStore((state) => state.setNotifPermission);
+  const [androidToken, setAndroidToken] = useState<string | null>(() =>
+    Platform.OS === 'android' ? getCachedDeviceToken() : null,
+  );
+  const [androidBusy, setAndroidBusy] = useState(false);
+  const [androidFeedback, setAndroidFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
   useEffect(() => {
     if (Platform.OS !== 'ios' || !userId) return;
     let active = true;
@@ -73,6 +95,29 @@ export default function PraktikanProfilScreen() {
       active = false;
     };
   }, [userId]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !userId) return;
+    let active = true;
+    void (async () => {
+      const perm = await getNotifPermission();
+      if (!active) return;
+      setNotifPermission(perm);
+      if (perm === 'granted') {
+        const res = await getAndroidDeviceTokenResult();
+        if (!active) return;
+        if (res.ok) {
+          setAndroidToken(res.token);
+          await saveDeviceToken(userId, res.token);
+        } else {
+          setAndroidFeedback({ tone: 'error', message: res.reason });
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [userId, setNotifPermission]);
 
   const hadirCount = attendances.length;
   const izinApprovedCount = useMemo(
@@ -149,6 +194,70 @@ export default function PraktikanProfilScreen() {
       });
     } finally {
       setBarkBusy(false);
+    }
+  };
+
+  const handleSyncAndroidPush = async () => {
+    setAndroidBusy(true);
+    setAndroidFeedback(null);
+    try {
+      let perm = await getNotifPermission();
+      if (perm !== 'granted') {
+        const canAsk = await canAskNotifPermissionAgain();
+        if (perm === 'denied' && !canAsk) {
+          await openNotificationSettings();
+          setAndroidFeedback({
+            tone: 'error',
+            message: 'Aktifkan izin notifikasi Rawuh di Pengaturan Android, lalu kembali ke layar ini.',
+          });
+          return;
+        }
+        perm = await requestNotifPermission(false);
+      }
+      setNotifPermission(perm);
+      if (perm !== 'granted') {
+        setAndroidFeedback({
+          tone: 'error',
+          message: 'Izin notifikasi belum diberikan. Aktifkan di Pengaturan perangkat.',
+        });
+        return;
+      }
+
+      const tokenRes = await getAndroidDeviceTokenResult();
+      if (!tokenRes.ok) {
+        setAndroidFeedback({ tone: 'error', message: tokenRes.reason });
+        return;
+      }
+      const saveRes = await saveDeviceToken(userId, tokenRes.token);
+      if (!saveRes.ok) {
+        setAndroidFeedback({
+          tone: 'error',
+          message: saveRes.message || 'Gagal menyimpan token notifikasi Android.',
+        });
+        return;
+      }
+      setAndroidToken(tokenRes.token);
+      setAndroidFeedback({
+        tone: 'success',
+        message: 'Token notifikasi Android aktif dan siap menerima push.',
+      });
+    } finally {
+      setAndroidBusy(false);
+    }
+  };
+
+  const handleTestAndroidNotif = async () => {
+    if (!androidToken) return;
+    setAndroidBusy(true);
+    setAndroidFeedback(null);
+    try {
+      const res = await sendTestAndroidPush(androidToken);
+      setAndroidFeedback({
+        tone: res.ok ? 'success' : 'error',
+        message: res.message,
+      });
+    } finally {
+      setAndroidBusy(false);
     }
   };
 
@@ -311,6 +420,64 @@ export default function PraktikanProfilScreen() {
                       variant="danger"
                       onPress={handleRemoveBarkKey}
                       disabled={barkBusy}
+                    />
+                  )}
+                </View>
+              </View>
+            </Card>
+          )}
+
+          {/* Status & Uji Notifikasi Push Android */}
+          {Platform.OS === 'android' && (
+            <Card>
+              <Text style={styles.sectionTitle}>Notifikasi Android</Text>
+              <View style={styles.infoList}>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Izin Perangkat</Text>
+                  <Text style={styles.infoValue}>
+                    {notifPermission === 'granted'
+                      ? 'Diizinkan'
+                      : notifPermission === 'denied'
+                        ? 'Ditolak'
+                        : 'Belum diizinkan'}
+                  </Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Token Push</Text>
+                  <Text style={styles.infoValue}>
+                    {androidToken ? 'Terdaftar' : 'Belum terdaftar'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.barkForm}>
+                {androidFeedback && (
+                  <Text
+                    style={[
+                      styles.barkFeedback,
+                      androidFeedback.tone === 'error'
+                        ? styles.barkFeedbackError
+                        : styles.barkFeedbackSuccess,
+                    ]}
+                  >
+                    {androidFeedback.message}
+                  </Text>
+                )}
+                <View style={styles.barkActions}>
+                  <Button
+                    label={
+                      notifPermission === 'granted' ? 'Perbarui Token' : 'Aktifkan Notifikasi'
+                    }
+                    onPress={handleSyncAndroidPush}
+                    loading={androidBusy}
+                    disabled={androidBusy}
+                    style={styles.barkActionBtn}
+                  />
+                  {androidToken && (
+                    <Button
+                      label="Tes"
+                      variant="secondary"
+                      onPress={handleTestAndroidNotif}
+                      disabled={androidBusy}
                     />
                   )}
                 </View>

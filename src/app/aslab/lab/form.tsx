@@ -44,7 +44,11 @@ export default function AslabLabFormScreen() {
     setSubmitError((prev) => ({ id: (prev?.id ?? 0) + 1, message }));
 
   function goBack() {
-    router.back();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      goToList();
+    }
   }
 
   function goToList() {

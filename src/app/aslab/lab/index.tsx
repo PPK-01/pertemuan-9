@@ -144,10 +144,18 @@ export default function AslabLabListScreen() {
     setDeleteError(null);
   }
 
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/aslab');
+    }
+  }
+
   if (isLoading) {
     return (
       <View style={styles.container}>
-        <AppBar subtitle={mkNama ?? 'Lab'} canGoBack onGoBack={() => router.back()} />
+        <AppBar subtitle={mkNama ?? 'Lab'} canGoBack onGoBack={goBack} />
         <LoadingState fullScreen label="Memuat lab…" />
       </View>
     );
@@ -155,7 +163,7 @@ export default function AslabLabListScreen() {
 
   return (
     <View style={styles.container}>
-      <AppBar subtitle={mkNama ?? 'Lab'} canGoBack onGoBack={() => router.back()} />
+      <AppBar subtitle={mkNama ?? 'Lab'} canGoBack onGoBack={goBack} />
       <Screen scroll={false} edges={['left', 'right', 'bottom']}>
         <FlatList
           data={labs}

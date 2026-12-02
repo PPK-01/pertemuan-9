@@ -48,6 +48,9 @@ export async function setupAndroidNotificationChannel(): Promise<void> {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: colors.primary,
+        sound: 'default',
+        enableVibrate: true,
+        showBadge: true,
       });
     } catch (err) {
       devWarn('notif-setNotificationChannel', err);
@@ -88,6 +91,20 @@ function mapPermissionStatus(
       return 'undetermined';
     default:
       return 'unsupported';
+  }
+}
+
+export function getCachedDeviceToken(): string | null {
+  return cachedToken;
+}
+
+export async function canAskNotifPermissionAgain(): Promise<boolean> {
+  if (Platform.OS === 'web' || !Device.isDevice) return false;
+  try {
+    const settings = await Notifications.getPermissionsAsync();
+    return settings.canAskAgain ?? true;
+  } catch {
+    return false;
   }
 }
 
@@ -173,6 +190,89 @@ export async function openNotificationSettings(): Promise<void> {
   }
 }
 
+const ANDROID_TOKEN_TIMEOUT_MS = 15000;
+
+function getExpoProjectId(): string {
+  return (
+    Constants?.expoConfig?.extra?.eas?.projectId ??
+    Constants?.easConfig?.projectId ??
+    '94ab994b-31a4-4bcf-8a08-88672cc4040f'
+  );
+}
+
+/**
+ * Mengambil Expo Push Token khusus Android dengan retry satu kali dan mengembalikan detail error bila gagal.
+ */
+export async function getAndroidDeviceTokenResult(): Promise<
+  { ok: true; token: string } | { ok: false; reason: string }
+> {
+  if (Platform.OS !== 'android') {
+    return { ok: false, reason: 'Bukan perangkat Android.' };
+  }
+  if (!Device.isDevice) {
+    return { ok: false, reason: 'Push notification Android membutuhkan perangkat fisik.' };
+  }
+
+  const perm = await getNotifPermission();
+  if (perm !== 'granted') {
+    return { ok: false, reason: 'Izin notifikasi Android belum diberikan.' };
+  }
+
+  await setupAndroidNotificationChannel();
+  const projectId = getExpoProjectId();
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const tokenResult = await withTimeout(
+        Notifications.getExpoPushTokenAsync({ projectId }),
+        ANDROID_TOKEN_TIMEOUT_MS,
+      );
+      cachedToken = tokenResult.data;
+      return { ok: true, token: tokenResult.data };
+    } catch (err) {
+      lastError = err;
+      devWarn('notif-getAndroidDeviceToken', err);
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  }
+
+  const reason =
+    lastError instanceof Error && lastError.message
+      ? lastError.message
+      : 'Gagal mengambil token FCM/Expo.';
+  return { ok: false, reason };
+}
+
+/**
+ * Mendaftarkan listener pembaruan push token Android (FCM rotation / late registration).
+ */
+export function addAndroidPushTokenRefreshListener(
+  onToken: (token: string) => void,
+): () => void {
+  if (Platform.OS !== 'android' || !Device.isDevice) {
+    return () => {};
+  }
+  const projectId = getExpoProjectId();
+  const sub = Notifications.addPushTokenListener(() => {
+    void Notifications.getExpoPushTokenAsync({ projectId })
+      .then((res) => {
+        if (res?.data) {
+          cachedToken = res.data;
+          onToken(res.data);
+        }
+      })
+      .catch((err) => {
+        devWarn('notif-pushTokenRefresh', err);
+      });
+  });
+  return () => {
+    sub.remove();
+  };
+}
+
 /**
  * Mengambil Expo Push Token untuk perangkat ini.
  */
@@ -181,19 +281,18 @@ export async function getDeviceToken(): Promise<string | null> {
     return null;
   }
 
+  if (Platform.OS === 'android') {
+    const res = await getAndroidDeviceTokenResult();
+    return res.ok ? res.token : null;
+  }
+
   try {
     const perm = await getNotifPermission();
     if (perm !== 'granted') {
       return null;
     }
 
-    // Pastikan channel notifikasi Android dibuat dengan prioritas MAX
-    await setupAndroidNotificationChannel();
-
-    const projectId =
-      Constants?.expoConfig?.extra?.eas?.projectId ??
-      Constants?.easConfig?.projectId ??
-      '94ab994b-31a4-4bcf-8a08-88672cc4040f';
+    const projectId = getExpoProjectId();
 
     const tokenResult = await withTimeout(
       Notifications.getExpoPushTokenAsync({ projectId }),
@@ -380,8 +479,16 @@ export function extractNotifPayload(rawData: unknown): NotifPayload | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
 
-  // Bila data terbungkus di dalam properti data (format payload FCM/Expo push tertentu)
-  const payload = (d.data && typeof d.data === 'object' ? d.data : d) as Record<
+  // Bila data terbungkus di dalam properti data (format payload FCM/Expo push tertentu, termasuk string JSON)
+  let nested: unknown = d.data;
+  if (typeof nested === 'string') {
+    try {
+      nested = JSON.parse(nested);
+    } catch {
+      nested = null;
+    }
+  }
+  const payload = (nested && typeof nested === 'object' ? nested : d) as Record<
     string,
     unknown
   >;

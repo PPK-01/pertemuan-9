@@ -27,9 +27,17 @@ export default function AslabBulkIndex() {
     router.push({ pathname, params: { labId, labNama } } as unknown as Href);
   }
 
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/aslab');
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <AppBar subtitle="Bulk Insert" canGoBack onGoBack={() => router.back()} />
+      <AppBar subtitle="Bulk Insert" canGoBack onGoBack={goBack} />
       <Screen scroll edges={['left', 'right', 'bottom']}>
         <Text style={styles.title}>Bulk Insert</Text>
         <Text style={styles.subtitle}>Pilih jenis bulk insert lalu lanjut ke alur review.</Text>
